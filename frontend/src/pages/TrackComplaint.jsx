@@ -3,72 +3,128 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import api from '../utils/api';
 import toast from 'react-hot-toast';
-import { Search, MapPin, Navigation } from 'lucide-react';
+import { Search, Navigation, ArrowRight } from 'lucide-react';
+import SketchUnderline from '../components/animations/SketchUnderline';
+import EmptyState from '../components/ui/EmptyState';
 
 const TrackComplaint = () => {
   const { t } = useTranslation();
   const [id, setId] = useState('');
   const [loading, setLoading] = useState(false);
+  const [lookupError, setLookupError] = useState(null); // null | 'invalid' | 'not-found' | 'network'
   const navigate = useNavigate();
 
   const handleTrack = async (e) => {
     e.preventDefault();
-    if (!id.trim()) return;
-    
-    // Ensure format matches SS-XXXXXX
     const formattedId = id.trim().toUpperCase();
-    
+    if (!formattedId) return;
+
+    if (formattedId.length < 4) {
+      setLookupError('invalid');
+      return;
+    }
+
+    setLookupError(null);
     setLoading(true);
     try {
       await api.get(`/complaint/${formattedId}`);
-      // If we don't catch an error, it means it exists
       navigate(`/complaint/${formattedId}`);
-    } catch (e) {
-      toast.error(t('track_page.not_found'));
+    } catch (err) {
+      const status = err.response?.status;
+      if (status === 404 || status === 400) {
+        setLookupError(status === 400 ? 'invalid' : 'not-found');
+        toast.error(t('track_page.not_found'));
+      } else {
+        setLookupError('network');
+        toast.error('Unable to reach server right now. Please try again.');
+      }
       setLoading(false);
     }
   };
 
   return (
-    <div className="w-full flex-grow flex flex-col items-center justify-center py-16 px-4 animate-fade-in relative">
-      {/* Background orbs */}
-      <div className="orb orb-violet w-[350px] h-[350px] top-[15%] left-[10%]"></div>
-      <div className="orb orb-cyan w-[250px] h-[250px] bottom-[20%] right-[15%]"></div>
-
-      <div className="text-center mb-10 relative z-10">
-        <div className="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-6 animate-glow-pulse" style={{ background: 'rgba(124, 58, 237, 0.12)', border: '1px solid rgba(124, 58, 237, 0.2)' }}>
-          <Navigation className="w-8 h-8 text-brand-400" />
+    <div className="min-h-[calc(100vh-4rem)] pt-24 pb-16 px-4 bg-[#FFFCF5] flex flex-col items-center justify-center">
+      <div className="max-w-xl w-full text-center mb-8">
+        <div className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-5 bg-[#EAF3FF] border border-[#CFE2FF]">
+          <Navigation className="w-6 h-6 text-[#2457E6]" />
         </div>
-        <h1 className="text-display tracking-tight" style={{ fontFamily: 'var(--font-heading)', color: 'var(--text-primary)' }}>{t('track_page.title')}</h1>
-        <p className="mt-3 font-medium" style={{ color: 'var(--text-secondary)' }}>{t('track_page.subtitle')}</p>
+        <h1 className="text-3xl sm:text-4xl font-extrabold text-[#102443] font-[var(--font-heading)] tracking-tight">
+          {t('track_page.title')}
+          <SketchUnderline color="#FFBC42" strokeWidth={4} className="max-w-[160px] mx-auto -mt-1" />
+        </h1>
+        <p className="mt-3 text-sm sm:text-base text-[#58677C]">{t('track_page.subtitle')}</p>
       </div>
 
-      <div className="w-full max-w-lg p-8 rounded-3xl relative z-10" style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-lg)' }}>
-        <form onSubmit={handleTrack}>
+      <div className="w-full max-w-lg rounded-3xl bg-white border border-[#D2DAE6] p-7 sm:p-9 shadow-lg">
+        <form onSubmit={handleTrack} className="space-y-4">
+          <label htmlFor="tracking-id-input" className="sr-only">
+            {t('track_page.title')}
+          </label>
           <div className="relative">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-6 h-6" style={{ color: 'var(--text-muted)' }} />
-            <input 
-              type="text" 
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-[#58677C] pointer-events-none" />
+            <input
+              id="tracking-id-input"
+              type="text"
               value={id}
-              onChange={e => setId(e.target.value)}
+              onChange={(e) => {
+                setId(e.target.value);
+                if (lookupError) setLookupError(null);
+              }}
               placeholder={t('track_page.placeholder')}
-              className="w-full pl-14 pr-4 py-4 rounded-xl text-xl tracking-wider uppercase font-mono font-semibold outline-none transition-all"
-              style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }}
-              onFocus={(e) => { e.target.style.borderColor = 'rgba(124,58,237,0.5)'; e.target.style.boxShadow = '0 0 0 3px rgba(124,58,237,0.15)'; }}
-              onBlur={(e) => { e.target.style.borderColor = 'var(--border-default)'; e.target.style.boxShadow = 'none'; }}
-              maxLength="10"
+              className="input-paper pl-12 pr-4 py-4 text-lg sm:text-xl tracking-wider uppercase font-mono font-bold"
+              maxLength="20"
               required
             />
           </div>
-          
-          <button 
+
+          <button
             type="submit"
-            disabled={loading}
-            className="w-full mt-6 btn-primary py-4 rounded-xl text-base disabled:opacity-50"
+            disabled={loading || !id.trim()}
+            className="btn-primary w-full py-3.5 text-base disabled:opacity-50"
           >
-            {loading ? t('track_page.searching') : t('track_page.track_btn')}
+            {loading ? (
+              <>
+                <span className="w-4 h-4 rounded-full border-2 border-white border-t-transparent animate-spin" />
+                {t('track_page.searching')}
+              </>
+            ) : (
+              <>
+                {t('track_page.track_btn')}
+                <ArrowRight className="w-4 h-4" />
+              </>
+            )}
           </button>
         </form>
+
+        {/* Illustrated Contextual Lookup States */}
+        <div className="mt-6 pt-5 border-t border-[#E3E7EE]">
+          {lookupError === 'not-found' && (
+            <EmptyState
+              variant="not-found"
+              title="No complaint found for that ID"
+              description="Double-check your Tracking ID (for example LS-2026-XXXX or SS-XXXXXX) and try searching again."
+            />
+          )}
+          {lookupError === 'invalid' && (
+            <EmptyState
+              variant="not-found"
+              title="Invalid Tracking ID format"
+              description="Please enter the full complaint Tracking ID provided after submission."
+            />
+          )}
+          {lookupError === 'network' && (
+            <EmptyState
+              variant="error"
+              title="Connection issue"
+              description="Could not reach the tracking service right now. Please retry in a moment."
+            />
+          )}
+          {!lookupError && (
+            <p className="text-xs text-center text-[#58677C]">
+              Public tracking shows only non-sensitive status milestones, department routing, and resolution updates.
+            </p>
+          )}
+        </div>
       </div>
     </div>
   );

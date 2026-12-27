@@ -1,227 +1,248 @@
-import React, { useState } from 'react';
-import { useNavigate, Link, Navigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import React, { useState, useEffect } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { LogIn, AlertCircle } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { Mail, Lock, ArrowRight, Eye, EyeOff, Shield, UserCheck, AlertCircle } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { useAuth } from '../context/useAuth';
+import BrandLogo from '../components/layout/BrandLogo';
+import SketchUnderline from '../components/animations/SketchUnderline';
+import indianCityImg from '../assets/illustrations/indian-city.webp';
+
+const DEMO_ACCOUNTS = [
+  { label: 'Super Admin', email: 'superadmin@lekhsahayak.gov.in', roleTag: 'All Depts' },
+  { label: 'PWD Head', email: 'pwd_head@lekhsahayak.gov.in', roleTag: 'Dept Head' },
+  { label: 'Field Officer', email: 'officer1@lekhsahayak.gov.in', roleTag: 'Officer' },
+];
 
 const LoginPage = () => {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const { login, user } = useAuth();
+  const navigate = useNavigate();
 
-  const [isCitizen, setIsCitizen] = useState(true);
+  const [roleMode, setRoleMode] = useState('citizen');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Saare hooks ke baad redirect
-  if (user) {
-    if (['super_admin', 'department_head', 'officer'].includes(user.role)) {
-      return <Navigate to="/admin" replace />;
+  useEffect(() => {
+    if (user) {
+      if (['super_admin', 'department_head', 'officer'].includes(user.role)) {
+        navigate('/admin', { replace: true });
+      } else {
+        navigate('/complaint-form', { replace: true });
+      }
     }
-    return <Navigate to="/complaint-form" replace />;
-  }
+  }, [user, navigate]);
 
-  const handleLogin = async (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
+    setErrorMsg('');
+
+    if (!email.trim() || !password) {
+      setErrorMsg('Please enter both your email address and password.');
+      return;
+    }
+
     setLoading(true);
     try {
-      const data = await login(email, password);
-      if (['super_admin', 'department_head', 'officer'].includes(data.user.role)) {
-        navigate('/admin');
+      const userData = await login(email.trim(), password);
+      toast.success(`${t('auth.welcome_toast')}, ${userData.name}!`);
+      if (['super_admin', 'department_head', 'officer'].includes(userData.role)) {
+        navigate('/admin', { replace: true });
       } else {
-        navigate('/complaint-form');
+        navigate('/complaint-form', { replace: true });
       }
     } catch (err) {
-      setError(err.response?.data?.error || t('auth.login_fail'));
+      const msg = err.response?.data?.message || err.response?.data?.error || t('auth.login_failed');
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
   };
 
+  const quickLogin = (demoEmail) => {
+    setRoleMode('official');
+    setEmail(demoEmail);
+    setPassword('password123');
+    setErrorMsg('');
+  };
+
   return (
-    <div className="min-h-[85vh] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8 overflow-hidden relative">
-      {/* Background orbs */}
-      <div className="orb orb-violet w-[400px] h-[400px] top-[10%] left-[5%]"></div>
-      <div className="orb orb-cyan w-[300px] h-[300px] bottom-[10%] right-[10%]"></div>
-
-      <motion.div
-        initial={{ opacity: 0, y: 40 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: "easeOut" }}
-        className="max-w-md w-full space-y-8 p-10 rounded-3xl relative overflow-hidden"
-        style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-lg), var(--shadow-glow)' }}
-      >
-
-        {/* Decorative corners */}
-        <div className="absolute top-0 right-0 w-32 h-32 rounded-bl-full" style={{ background: 'rgba(124, 58, 237, 0.06)' }}></div>
-        <div className="absolute bottom-0 left-0 w-32 h-32 rounded-tr-full" style={{ background: 'rgba(6, 182, 212, 0.04)' }}></div>
-
-        <motion.div
-          initial={{ scale: 0.8, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ delay: 0.2, duration: 0.5 }}
-          className="text-center relative z-10"
-        >
-          <div className="mx-auto w-16 h-16 rounded-2xl flex items-center justify-center font-bold text-3xl shadow-lg mb-6" style={{ background: 'var(--gradient-primary)', color: 'white' }}>
-            S
+    <div className="min-h-[calc(100vh-4rem)] pt-20 pb-12 px-4 sm:px-6 lg:px-8 bg-[#FFFCF5] flex items-center">
+      <div className="max-w-6xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        {/* Left Visual Editorial Column (Desktop) */}
+        <div className="hidden lg:flex lg:col-span-6 flex-col justify-between rounded-3xl bg-[#EAF3FF] border border-[#CFE2FF] p-10 min-h-[580px]">
+          <div>
+            <BrandLogo size={38} />
+            <h1 className="mt-8 text-4xl font-extrabold text-[#102443] leading-[1.15] font-[var(--font-heading)]">
+              Welcome back to{' '}
+              <span className="relative inline-block text-[#2457E6]">
+                your city desk.
+                <SketchUnderline color="#FFBC42" strokeWidth={4} delay={0.2} className="-mt-1" />
+              </span>
+            </h1>
+            <p className="mt-4 text-base text-[#263449] leading-relaxed max-w-md">
+              Sign in as a citizen to raise or follow civic grievances, or enter the official dashboard to inspect department queues and SLA timelines.
+            </p>
           </div>
-          <h2 className="text-3xl font-bold tracking-tight" style={{ fontFamily: 'var(--font-heading)', color: 'var(--text-primary)' }}>
-            {t('nav.login')}
-          </h2>
-          <p className="mt-2 text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
-            {t('auth.access_portal')}
-          </p>
-        </motion.div>
 
-        <div className="flex p-1 rounded-xl relative z-10" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}>
-          <button
-            onClick={() => {
-              setIsCitizen(true);
-              setEmail('');
-              setPassword('');
-              setError('');
-            }}
-            className={`flex-1 py-2.5 text-sm font-bold rounded-lg transition-all duration-200 ${isCitizen ? 'text-white shadow-md' : 'hover:text-brand-400'
-              }`}
-            style={isCitizen ? { background: 'var(--gradient-primary)' } : { color: 'var(--text-muted)' }}
-          >
-            {t('auth.citizen')}
-          </button>
-          <button
-            onClick={() => {
-              setIsCitizen(false);
-              setEmail('');
-              setPassword('');
-              setError('');
-            }}
-            className={`flex-1 py-2.5 text-sm font-bold rounded-lg transition-all duration-200 ${!isCitizen ? 'text-white shadow-md' : 'hover:text-brand-400'
-              }`}
-            style={!isCitizen ? { background: 'var(--bg-surface-hover)', color: 'var(--text-primary)' } : { color: 'var(--text-muted)' }}
-          >
-            {t('auth.official')}
-          </button>
+          <div className="mt-8">
+            <img
+              src={indianCityImg}
+              alt="Illustrated Indian neighbourhood with civic buildings"
+              className="w-full h-auto max-h-60 object-contain mix-blend-multiply"
+            />
+          </div>
         </div>
 
-        {error && (
-          <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} className="p-4 rounded-xl text-sm flex items-start space-x-2 relative z-10" style={{ background: 'rgba(239, 68, 68, 0.1)', color: '#fca5a5', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
-            <AlertCircle className="w-5 h-5 flex-shrink-0 text-red-400" />
-            <p className="font-medium mt-0.5">{error}</p>
-          </motion.div>
-        )}
-
-        <form onSubmit={handleLogin} className="mt-8 space-y-6 relative z-10">
-             <div>
-              <label className="block text-sm font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>{t('auth.email')}</label>
-              <input
-                key={isCitizen ? 'citizen-email' : 'official-email'}
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                className="input-dark"
-                placeholder="you@example.com"
-                required
-                autoComplete={isCitizen ? "off" : "email"}
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>{t('auth.password')}</label>
-              <input
-                key={isCitizen ? 'citizen-password' : 'official-password'}
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="input-dark"
-                placeholder="••••••••"
-                required
-                autoComplete={isCitizen ? "new-password" : "current-password"}
-              />
+        {/* Right Clean Authentication Card */}
+        <div className="lg:col-span-6 max-w-md w-full mx-auto">
+          <div className="rounded-3xl bg-white border border-[#E3E7EE] p-7 sm:p-9 shadow-md">
+            <div className="mb-6">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#2457E6]">
+                {t('auth.sign_in_title')}
+              </p>
+              <h2 className="mt-1 text-2xl font-extrabold text-[#102443] font-[var(--font-heading)]">
+                {roleMode === 'citizen' ? t('auth.citizen_login') : t('auth.official_login')}
+              </h2>
             </div>
 
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            type="submit"
-            disabled={loading}
-            className={`w-full flex justify-center items-center space-x-2 py-3.5 px-4 rounded-xl shadow-md text-sm font-bold text-white transition-all disabled:opacity-50 ${isCitizen
-                ? 'btn-primary'
-                : ''
-              }`}
-            style={!isCitizen ? { background: 'var(--bg-surface-hover)', border: '1px solid var(--border-default)' } : {}}
-          >
-            <LogIn className="w-5 h-5 mr-2" />
-            <span>{loading ? t('auth.signing_in') : t('auth.login_btn')}</span>
-          </motion.button>
-        </form>
+            {/* Citizen / Official Role Toggle */}
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#F8F5EC] border border-[#E3E7EE] mb-6">
+              <button
+                type="button"
+                onClick={() => setRoleMode('citizen')}
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                  roleMode === 'citizen'
+                    ? 'bg-white text-[#2457E6] shadow-xs border border-[#E3E7EE]'
+                    : 'text-[#58677C] hover:text-[#102443]'
+                }`}
+              >
+                <UserCheck className="w-4 h-4" />
+                {t('auth.citizen')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRoleMode('official')}
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                  roleMode === 'official'
+                    ? 'bg-white text-[#2457E6] shadow-xs border border-[#E3E7EE]'
+                    : 'text-[#58677C] hover:text-[#102443]'
+                }`}
+              >
+                <Shield className="w-4 h-4" />
+                {t('auth.official')}
+              </button>
+            </div>
 
-        {isCitizen && (
-          <div className="text-center mt-6 relative z-10">
-            <p className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
+            {errorMsg && (
+              <div
+                role="alert"
+                className="mb-5 flex items-start gap-2.5 rounded-xl bg-[#FDF2F2] border border-[#F5C6C6] px-4 py-3 text-xs sm:text-sm text-[#C63737]"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+              <div>
+                <label htmlFor="login-email" className="block text-xs font-semibold text-[#263449] mb-1.5">
+                  {t('auth.email_label')}
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-[#58677C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="login-email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="input-paper pl-10 pr-4 py-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="login-password" className="block text-xs font-semibold text-[#263449] mb-1.5">
+                  {t('auth.password_label')}
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-[#58677C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="input-paper pl-10 pr-11 py-3 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[#58677C] hover:text-[#102443] cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="btn-primary w-full py-3 text-sm mt-2 disabled:opacity-60"
+              >
+                {loading ? (
+                  <>
+                    <span className="w-4 h-4 rounded-full border-2 border-white border-t-transparent animate-spin" />
+                    Signing in…
+                  </>
+                ) : (
+                  <>
+                    {t('auth.sign_in_btn')}
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </form>
+
+            {/* Quick Demo Credentials Helper for Recruiters / Local Verification */}
+            <div className="mt-6 pt-5 border-t border-[#E3E7EE]">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#58677C] mb-2.5">
+                Quick Demo Accounts (Seeded Local Dev)
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {DEMO_ACCOUNTS.map((acc) => (
+                  <button
+                    key={acc.email}
+                    type="button"
+                    onClick={() => quickLogin(acc.email)}
+                    className="rounded-xl bg-[#F8F5EC] hover:bg-[#EAF3FF] border border-[#E3E7EE] hover:border-[#CFE2FF] px-2.5 py-2 text-left transition-colors cursor-pointer"
+                  >
+                    <p className="text-xs font-bold text-[#102443] truncate">{acc.label}</p>
+                    <p className="text-[10px] text-[#58677C] truncate">{acc.roleTag}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <p className="mt-6 text-center text-sm text-[#58677C]">
               {t('auth.no_account')}{' '}
-              <Link to="/register" className="font-bold text-brand-400 hover:text-brand-300 hover:underline transition">
-                {t('auth.register_btn')}
+              <Link to="/register" className="font-semibold text-[#2457E6] hover:underline">
+                {t('auth.register_link')}
               </Link>
             </p>
           </div>
-        )}
-
-        {/* Recruiter Quick Demo Login Helper */}
-        {!isCitizen && (
-          <div className="mt-6 p-4 rounded-2xl relative z-10 text-xs text-left animate-fade-in" style={{ background: 'var(--bg-surface)', border: '1px dashed var(--border-strong)' }}>
-            <p className="font-bold mb-2 flex items-center" style={{ color: 'var(--text-accent)', fontSize: '11px' }}>
-              <span className="w-1.5 h-1.5 rounded-full bg-brand-400 mr-1.5 animate-pulse" />
-              Quick Demo Accounts (For Recruiters)
-            </p>
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCitizen(false);
-                  setEmail('superadmin@lekhsahayak.gov.in');
-                  setPassword('password123');
-                }}
-                className="flex justify-between items-center p-2 rounded-xl transition hover:bg-white/5 cursor-pointer text-[11px] text-left border border-white/5"
-              >
-                <span>🔑 <strong>Super Admin:</strong> superadmin@lekhsahayak.gov.in</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-brand-500/10 text-brand-400 font-bold border border-brand-500/20">Auto Fill</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCitizen(false);
-                  setEmail('pwd_head@lekhsahayak.gov.in');
-                  setPassword('password123');
-                }}
-                className="flex justify-between items-center p-2 rounded-xl transition hover:bg-white/5 cursor-pointer text-[11px] text-left border border-white/5"
-              >
-                <span>🏢 <strong>Dept Head:</strong> pwd_head@lekhsahayak.gov.in</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 font-bold border border-emerald-500/20">Auto Fill</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCitizen(false);
-                  setEmail('officer1@lekhsahayak.gov.in');
-                  setPassword('password123');
-                }}
-                className="flex justify-between items-center p-2 rounded-xl transition hover:bg-white/5 cursor-pointer text-[11px] text-left border border-white/5"
-              >
-                <span>👮 <strong>Officer:</strong> officer1@lekhsahayak.gov.in</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 font-bold border border-amber-500/20">Auto Fill</span>
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="text-center mt-4 relative z-10">
-          <Link to="/" className="text-sm transition hover:text-brand-400" style={{ color: 'var(--text-muted)' }}>
-            ← {t('nav.back_home')}
-          </Link>
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 };

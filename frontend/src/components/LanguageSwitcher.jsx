@@ -2,7 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import { Globe } from 'lucide-react';
 
-const languages = [
+const LANGUAGES = [
   { code: 'en', label: 'English' },
   { code: 'hi', label: 'हिंदी' },
   { code: 'pa', label: 'ਪੰਜਾਬੀ' },
@@ -13,29 +13,38 @@ const languages = [
   { code: 'gu', label: 'ગુજરાતી' },
 ];
 
-const LanguageSwitcher = () => {
+const LanguageSwitcher = ({ className = '' }) => {
   const { i18n } = useTranslation();
 
   const changeLanguage = (e) => {
     const lang = e.target.value;
     i18n.changeLanguage(lang);
-    localStorage.setItem('suno-sarkar-lang', lang);
+    try {
+      localStorage.setItem('suno-sarkar-lang', lang);
+    } catch {
+      // ignore storage errors
+    }
   };
 
   return (
-    <div className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg" style={{ background: 'var(--glass-bg-strong)', border: '1px solid var(--border-subtle)' }}>
-      <Globe className="w-4 h-4" style={{ color: 'var(--text-muted)' }} />
+    <label
+      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#E3E7EE] bg-[#FFFFFF] text-[#263449] shadow-xs cursor-pointer hover:border-[#2457E6]/40 transition-colors ${className}`}
+    >
+      <Globe className="w-4 h-4 text-[#2457E6]" aria-hidden="true" />
+      <span className="sr-only">Select language</span>
       <select
+        aria-label="Select language"
         value={i18n.language}
         onChange={changeLanguage}
-        className="bg-transparent text-sm font-semibold focus:outline-none cursor-pointer"
-        style={{ color: 'var(--text-secondary)' }}
+        className="bg-transparent text-xs sm:text-sm font-semibold text-[#102443] focus:outline-none cursor-pointer"
       >
-        {languages.map(lang => (
-          <option key={lang.code} value={lang.code} style={{ background: 'var(--bg-surface)', color: 'var(--text-primary)' }}>{lang.label}</option>
+        {LANGUAGES.map((lang) => (
+          <option key={lang.code} value={lang.code}>
+            {lang.label}
+          </option>
         ))}
       </select>
-    </div>
+    </label>
   );
 };
 

@@ -1,196 +1,289 @@
-import React, { useState, useEffect, useRef } from "react";
-import { Mic, Square, Loader2, Send } from "lucide-react";
-import { useTranslation } from "react-i18next";
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { Mic, Square, Loader2, Sparkles, Send } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+
+const WAVE_BARS = [20, 42, 65, 34, 80, 52, 70, 38, 60, 28, 72, 46];
 
 const VoiceRecorder = ({ onTextCaptured, isProcessing }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [isRecording, setIsRecording] = useState(false);
-  const [transcript, setTranscript] = useState("");
+  const [transcript, setTranscript] = useState('');
+  const [interimTranscript, setInterimTranscript] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [audioLevels, setAudioLevels] = useState(WAVE_BARS);
+
   const recognitionRef = useRef(null);
-  const finalTranscriptRef = useRef("");
-  const silenceTimerRef = useRef(null); // auto-stop after silence
+  const silenceTimer = useRef(null);
+  const finalTranscriptRef = useRef('');
+  const isRecordingRef = useRef(false);
+  const audioCtxRef = useRef(null);
+  const streamRef = useRef(null);
+  const rafRef = useRef(null);
+
+  const stopAudioMeter = useCallback(() => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    setAudioLevels(WAVE_BARS);
+  }, []);
+
+  const stopRecording = useCallback(() => {
+    isRecordingRef.current = false;
+    setIsRecording(false);
+    if (silenceTimer.current) clearTimeout(silenceTimer.current);
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore already stopped
+      }
+    }
+    stopAudioMeter();
+  }, [stopAudioMeter]);
 
   useEffect(() => {
-    const SpeechRecognition =
-      window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) return;
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (SpeechRecognition) {
+      const recognition = new SpeechRecognition();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = i18n.language === 'en' ? 'en-IN' : 'hi-IN';
 
-    const recognition = new SpeechRecognition();
-    recognition.continuous = false; // ek baar bolne ke baad khud ruk jaaye
-    recognition.interimResults = true;
-    recognition.lang = "hi-IN";
-
-    recognition.onstart = () => {
-      setIsRecording(true);
-    };
-
-    recognition.onresult = (event) => {
-      let interimText = "";
-
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i];
-        if (result.isFinal) {
-          finalTranscriptRef.current += result[0].transcript + " ";
-        } else {
-          interimText += result[0].transcript;
+      recognition.onresult = (event) => {
+        let interim = '';
+        let finalStr = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const piece = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            finalStr += piece + ' ';
+          } else {
+            interim += piece;
+          }
         }
-      }
+        if (finalStr) {
+          finalTranscriptRef.current += finalStr;
+          setTranscript(finalTranscriptRef.current);
+        }
+        setInterimTranscript(interim);
 
-      setTranscript(finalTranscriptRef.current + interimText);
+        if (silenceTimer.current) clearTimeout(silenceTimer.current);
+        silenceTimer.current = setTimeout(() => {
+          if (isRecordingRef.current) {
+            stopRecording();
+          }
+        }, 2500);
+      };
 
-      // Silence detection: 2 sec baad koi result nahi aaya toh stop
-      clearTimeout(silenceTimerRef.current);
-      silenceTimerRef.current = setTimeout(() => {
-        recognition.stop();
-      }, 2000);
-    };
+      recognition.onerror = (event) => {
+        if (event.error === 'no-speech' || event.error === 'aborted') return;
+        setErrorMsg(`${t('voice.err_speech')}: ${event.error}`);
+        isRecordingRef.current = false;
+        setIsRecording(false);
+        stopAudioMeter();
+      };
 
-    recognition.onerror = (event) => {
-      clearTimeout(silenceTimerRef.current);
-      if (event.error === "not-allowed") {
-        alert(
-          t('voice.err_mic_deny')
-        );
-      }
-      setIsRecording(false);
-    };
+      recognition.onend = () => {
+        if (isRecordingRef.current) {
+          try {
+            recognition.start();
+          } catch {
+            isRecordingRef.current = false;
+            setIsRecording(false);
+            stopAudioMeter();
+          }
+        }
+      };
 
-    recognition.onend = () => {
-      clearTimeout(silenceTimerRef.current);
-      setIsRecording(false);
-      // Agar kuch bola toh auto submit
-      if (finalTranscriptRef.current.trim()) {
-        onTextCaptured(finalTranscriptRef.current.trim());
-      }
-    };
-
-    recognitionRef.current = recognition;
+      recognitionRef.current = recognition;
+    }
 
     return () => {
-      clearTimeout(silenceTimerRef.current);
-      recognition.abort();
+      if (silenceTimer.current) clearTimeout(silenceTimer.current);
+      if (recognitionRef.current) {
+        isRecordingRef.current = false;
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // Ignore stop errors on unmount
+        }
+      }
+      stopAudioMeter();
     };
-  }, [onTextCaptured]);
+  }, [i18n.language, t, stopRecording, stopAudioMeter]);
 
-  const startRecording = () => {
-    if (isProcessing) return;
-    // Reset
-    finalTranscriptRef.current = "";
-    setTranscript("");
-    clearTimeout(silenceTimerRef.current);
+  const startAudioMeter = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) return;
     try {
-      recognitionRef.current?.start();
-    } catch (e) {
-      console.error("Mic start error:", e);
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      audioCtxRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 32;
+      source.connect(analyser);
+      const dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+      const update = () => {
+        if (!isRecordingRef.current) return;
+        analyser.getByteFrequencyData(dataArray);
+        const mapped = WAVE_BARS.map((_, i) => {
+          const val = dataArray[i % dataArray.length] || 0;
+          return Math.max(16, Math.min(100, Math.round((val / 255) * 100)));
+        });
+        setAudioLevels(mapped);
+        rafRef.current = requestAnimationFrame(update);
+      };
+      rafRef.current = requestAnimationFrame(update);
+    } catch {
+      // SpeechRecognition operates safely even without AudioContext meter
     }
   };
 
-  const stopRecording = () => {
-    clearTimeout(silenceTimerRef.current);
-    recognitionRef.current?.stop();
+  const startRecording = () => {
+    if (!recognitionRef.current) {
+      setErrorMsg(t('voice.err_browser'));
+      return;
+    }
+    setErrorMsg('');
+    setTranscript('');
+    setInterimTranscript('');
+    finalTranscriptRef.current = '';
+    try {
+      recognitionRef.current.start();
+      isRecordingRef.current = true;
+      setIsRecording(true);
+      startAudioMeter();
+    } catch (e) {
+      setErrorMsg(`${t('voice.err_mic')}: ${e.message}`);
+    }
   };
 
   const handleManualSubmit = () => {
-    const text = transcript.trim();
-    if (text) {
-      onTextCaptured(text);
+    const fullText = (transcript + ' ' + interimTranscript).trim();
+    if (fullText) {
+      stopRecording();
+      onTextCaptured(fullText);
+    } else {
+      setErrorMsg(t('voice.err_empty'));
     }
   };
 
-  if (
-    typeof window !== "undefined" &&
+  const speechUnsupported =
+    typeof window !== 'undefined' &&
     !window.SpeechRecognition &&
-    !window.webkitSpeechRecognition
-  ) {
-    return (
-      <div className="p-4 rounded-xl text-sm" style={{ background: 'rgba(245, 158, 11, 0.08)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.15)' }}>
-        {t('voice.err_browser')}
-      </div>
-    );
-  }
+    !window.webkitSpeechRecognition;
 
   return (
-    <div className="w-full flex flex-col items-center space-y-6 animate-fade-in relative z-10">
-      {/* Mic Button */}
-      <div
-        onClick={isRecording ? stopRecording : startRecording}
-        className={`relative w-28 h-28 flex items-center justify-center rounded-full cursor-pointer transition-all duration-300 ease-in-out select-none
-          ${isProcessing ? "opacity-50 pointer-events-none" : ""}`}
-        style={{
-          background: isRecording 
-            ? 'linear-gradient(135deg, #ef4444, #dc2626)' 
-            : 'var(--gradient-primary)',
-          boxShadow: isRecording 
-            ? '0 0 40px rgba(239, 68, 68, 0.4), 0 0 80px rgba(239, 68, 68, 0.2)' 
-            : '0 10px 40px rgba(124, 58, 237, 0.3), 0 0 60px rgba(124, 58, 237, 0.15)',
-          transform: isRecording ? 'scale(1.1)' : 'scale(1)',
-        }}
-        onMouseEnter={e => { if (!isRecording) e.currentTarget.style.transform = 'scale(1.05)'; }}
-        onMouseLeave={e => { if (!isRecording) e.currentTarget.style.transform = 'scale(1)'; }}
-      >
+    <div className="w-full flex flex-col items-center space-y-6">
+      <div className="relative flex items-center justify-center pt-2">
         {isRecording && (
-          <>
-            <div className="absolute inset-0 rounded-full animate-ping opacity-50" style={{ background: 'rgba(239, 68, 68, 0.4)' }} />
-            <div className="absolute inset-0 rounded-full animate-pulse opacity-30" style={{ background: 'rgba(239, 68, 68, 0.3)', border: '4px solid rgba(255,255,255,0.1)' }} />
-          </>
+          <span
+            className="absolute w-32 h-32 rounded-full border-2 border-[#C63737]/40 animate-ping"
+            aria-hidden="true"
+          />
         )}
 
-        {isProcessing ? (
-          <Loader2 className="w-12 h-12 text-white animate-spin relative z-10" />
-        ) : isRecording ? (
-          <Square className="w-10 h-10 text-white fill-white relative z-10" />
-        ) : (
-          <Mic className="w-12 h-12 text-white relative z-10" />
-        )}
+        <button
+          type="button"
+          onClick={isRecording ? stopRecording : startRecording}
+          disabled={isProcessing}
+          aria-label={isRecording ? t('voice.tap_stop') : t('voice.tap_speak')}
+          className={`relative z-10 w-24 h-24 rounded-full flex items-center justify-center transition-all duration-300 shadow-lg cursor-pointer ${
+            isRecording
+              ? 'bg-[#C63737] hover:bg-[#A62828] scale-105'
+              : 'bg-[#2457E6] hover:bg-[#1746C5] hover:scale-105'
+          } ${isProcessing ? 'opacity-50 cursor-not-allowed' : ''}`}
+        >
+          {isProcessing ? (
+            <Loader2 className="w-9 h-9 text-white animate-spin" />
+          ) : isRecording ? (
+            <Square className="w-8 h-8 text-white fill-white" />
+          ) : (
+            <Mic className="w-9 h-9 text-white" />
+          )}
+        </button>
       </div>
 
-      {/* Status Text */}
-      <div className="text-center">
-        <h3 className="text-xl font-bold tracking-tight" style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-heading)' }}>
-          {isProcessing
-            ? t("voice.processing")
-            : isRecording
-              ? t("voice.listening")
-              : t("voice.tap_to_speak")}
-        </h3>
-        <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>
-          {isRecording
-            ? t("voice.auto_stop_hint")
-            : isProcessing
-              ? t("voice.wait")
-              : t("voice.instruction_idle")}
+      {isRecording && (
+        <div
+          className="flex items-center justify-center gap-1.5 h-10 px-4 py-1.5 rounded-full bg-[#FDF2F2] border border-[#F5C6C6]"
+          aria-live="polite"
+        >
+          <span className="w-2 h-2 rounded-full bg-[#C63737] animate-pulse mr-1" />
+          {audioLevels.map((lvl, i) => (
+            <span
+              key={i}
+              className="w-1 rounded-full bg-[#2457E6] transition-all duration-75"
+              style={{ height: `${Math.max(6, Math.round((lvl / 100) * 28))}px` }}
+            />
+          ))}
+        </div>
+      )}
+
+      <div className="text-center space-y-1">
+        <p className="font-bold text-base text-[#102443] font-[var(--font-heading)]">
+          {isProcessing ? t('voice.processing') : isRecording ? t('voice.listening') : t('voice.tap_speak')}
+        </p>
+        <p className="text-xs text-[#58677C] flex items-center justify-center gap-1.5">
+          {isRecording ? (
+            t('voice.tap_stop')
+          ) : (
+            <>
+              <Sparkles className="w-3.5 h-3.5 text-[#FFBC42]" /> {t('voice.subtitle')}
+            </>
+          )}
         </p>
       </div>
 
-      {/* Transcript Box — sirf tab dikhe jab recording ho rahi ho ya text aa gaya ho */}
-      {(isRecording || transcript) && (
-        <div className="w-full rounded-2xl p-5 flex flex-col" style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-sm)' }}>
-          <textarea
-            className="w-full min-h-[100px] text-lg bg-transparent border-none resize-none outline-none leading-relaxed"
-            style={{ color: 'var(--text-primary)' }}
-            value={transcript}
-            onChange={(e) => {
-              setTranscript(e.target.value);
-              finalTranscriptRef.current = e.target.value;
-            }}
-            placeholder={
-              isRecording
-                ? t("voice.listening_hint")
-                : t("voice.type_hint")
-            }
-            disabled={isProcessing || isRecording}
-          />
+      {(errorMsg || speechUnsupported) && (
+        <div
+          role="alert"
+          className="w-full px-4 py-3 rounded-xl text-xs font-medium text-center bg-[#FDF2F2] border border-[#F5C6C6] text-[#C63737]"
+        >
+          {errorMsg || t('voice.err_browser')}
+        </div>
+      )}
 
-          {/* Manual submit button — sirf jab recording band ho aur text ho */}
-          {!isRecording && !isProcessing && transcript.trim() && (
-            <button
-              onClick={handleManualSubmit}
-              className="w-full mt-4 flex items-center justify-center gap-2 btn-primary py-3 px-6 rounded-xl"
-            >
-              <Send className="w-4 h-4" />
-              {t("voice.submit")}
-            </button>
-          )}
+      {(transcript || interimTranscript) && (
+        <div className="w-full rounded-2xl p-5 bg-[#FFFCF5] border border-[#D2DAE6] space-y-4">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#58677C]">
+            {t('voice.captured_text')}
+          </p>
+          <p className="text-sm sm:text-base leading-relaxed text-[#102443]">
+            {transcript}
+            <span className="italic text-[#58677C]">{interimTranscript}</span>
+          </p>
+
+          <button
+            type="button"
+            onClick={handleManualSubmit}
+            disabled={isProcessing}
+            className="btn-primary w-full py-3 text-sm disabled:opacity-50"
+          >
+            {isProcessing ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>{t('voice.submitting')}</span>
+              </>
+            ) : (
+              <>
+                <Send className="w-4 h-4" />
+                <span>{t('voice.submit_btn')}</span>
+              </>
+            )}
+          </button>
         </div>
       )}
     </div>

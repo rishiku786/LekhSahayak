@@ -1,96 +1,152 @@
-import React, { useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { Suspense, lazy } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
+import { I18nextProvider } from 'react-i18next';
+import i18n from './utils/i18n';
 import { AuthProvider } from './context/AuthContext';
-import './utils/i18n';
-import Navbar from './components/Navbar';
+import { useAuth } from './context/useAuth';
 import ProtectedRoute from './components/ProtectedRoute';
-import { useAuth } from './context/AuthContext';
+import Navbar from './components/Navbar';
+import Preloader from './components/animations/Preloader';
+import ScrollProgress from './components/animations/ScrollProgress';
+import PageTransition from './components/animations/PageTransition';
 
-// Pages
-import LandingPage from './pages/LandingPage';
-import CitizenLanding from './pages/CitizenLanding';
-import TrackComplaint from './pages/TrackComplaint';
-import LoginPage from './pages/LoginPage';
-import RegisterPage from './pages/RegisterPage';
-import ComplaintDetail from './pages/ComplaintDetail';
-import AdminDashboard from './pages/AdminDashboard';
-import AnalyticsPage from './pages/AnalyticsPage';
-import DepartmentView from './pages/DepartmentView';
+const LandingPage = lazy(() => import('./pages/LandingPage'));
+const CitizenLanding = lazy(() => import('./pages/CitizenLanding'));
+const TrackComplaint = lazy(() => import('./pages/TrackComplaint'));
+const ComplaintDetail = lazy(() => import('./pages/ComplaintDetail'));
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/RegisterPage'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+const DepartmentView = lazy(() => import('./pages/DepartmentView'));
+const AnalyticsPage = lazy(() => import('./pages/AnalyticsPage'));
 
-// Home route — pehli baar landing dikhao, login ke baad complaint form
-const HomeRoute = () => {
+function RouteLoader() {
+  return (
+    <div className="min-h-[70vh] flex items-center justify-center bg-[#FFFCF5] px-4">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <span className="w-8 h-8 rounded-full border-2 border-[#2457E6] border-t-transparent animate-spin" />
+        <p className="text-xs font-semibold uppercase tracking-wider text-[#58677C]">
+          Loading workspace…
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function PublicOnlyRoute({ children }) {
   const { user, loading } = useAuth();
-
-  if (loading) return null;
-
-  // Logged in users
+  if (loading) return <RouteLoader />;
   if (user) {
     if (['super_admin', 'department_head', 'officer'].includes(user.role)) {
       return <Navigate to="/admin" replace />;
     }
-    // Citizen — complaint form
     return <Navigate to="/complaint-form" replace />;
   }
+  return children;
+}
 
-  // Logged out — Landing page
-  return <LandingPage />;
-};
+function AppShell() {
+  const location = useLocation();
+  const isLanding = location.pathname === '/';
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FFFCF5] text-[#102443]">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+
+      <Preloader />
+      {isLanding && <ScrollProgress />}
+      <Navbar />
+
+      <main id="main-content" className="flex-1">
+        <Suspense fallback={<RouteLoader />}>
+          <PageTransition key={location.pathname}>
+            <Routes location={location}>
+              <Route path="/" element={<LandingPage />} />
+              <Route path="/track" element={<TrackComplaint />} />
+              <Route
+                path="/login"
+                element={
+                  <PublicOnlyRoute>
+                    <LoginPage />
+                  </PublicOnlyRoute>
+                }
+              />
+              <Route
+                path="/register"
+                element={
+                  <PublicOnlyRoute>
+                    <RegisterPage />
+                  </PublicOnlyRoute>
+                }
+              />
+              <Route path="/complaint/:trackingId" element={<ComplaintDetail />} />
+              <Route
+                path="/complaint-form"
+                element={
+                  <ProtectedRoute>
+                    <CitizenLanding />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin"
+                element={
+                  <ProtectedRoute roles={['super_admin', 'department_head', 'officer']}>
+                    <AdminDashboard />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/department/:slug"
+                element={
+                  <ProtectedRoute roles={['super_admin', 'department_head', 'officer']}>
+                    <DepartmentView />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/analytics"
+                element={
+                  <ProtectedRoute roles={['super_admin', 'department_head']}>
+                    <AnalyticsPage />
+                  </ProtectedRoute>
+                }
+              />
+            </Routes>
+          </PageTransition>
+        </Suspense>
+      </main>
+    </div>
+  );
+}
 
 function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <div className="min-h-screen flex flex-col" style={{ background: 'var(--bg-primary)', fontFamily: 'var(--font-body)' }}>
-          <Navbar />
-
-          <main className="flex-grow pt-16 flex flex-col relative w-full overflow-x-hidden">
-            <Routes>
-              {/* Home — smart routing */}
-              <Route path="/" element={<HomeRoute />} />
-
-              {/* Public Routes */}
-              <Route path="/track" element={<TrackComplaint />} />
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterPage />} />
-              <Route path="/complaint/:trackingId" element={<ComplaintDetail />} />
-
-              {/* Protected Citizen Routes */}
-              <Route element={<ProtectedRoute roles={['citizen', 'super_admin', 'department_head', 'officer']} />}>
-                <Route path="/complaint-form" element={<CitizenLanding />} />
-              </Route>
-
-              {/* Protected Admin Routes */}
-              <Route element={<ProtectedRoute roles={['super_admin', 'department_head', 'officer']} />}>
-                <Route path="/admin" element={<AdminDashboard />} />
-                <Route path="/admin/department/:slug" element={<DepartmentView />} />
-              </Route>
-
-              {/* Protected Analytics */}
-              <Route element={<ProtectedRoute roles={['super_admin', 'department_head']} />}>
-                <Route path="/admin/analytics" element={<AnalyticsPage />} />
-              </Route>
-
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </main>
-
+    <I18nextProvider i18n={i18n}>
+      <AuthProvider>
+        <Router>
           <Toaster
-            position="bottom-center"
+            position="top-right"
             toastOptions={{
-              className: 'font-semibold shadow-lg rounded-xl',
-              duration: 4000,
               style: {
-                background: 'var(--bg-surface-elevated)',
-                color: 'var(--text-primary)',
-                border: '1px solid var(--border-default)',
-                backdropFilter: 'blur(12px)',
+                background: '#FFFFFF',
+                color: '#102443',
+                border: '1px solid #D2DAE6',
+                boxShadow: '0 12px 30px rgba(16, 36, 67, 0.08)',
+                borderRadius: '14px',
+                fontSize: '14px',
               },
+              success: { iconTheme: { primary: '#16805B', secondary: '#FFFFFF' } },
+              error: { iconTheme: { primary: '#C63737', secondary: '#FFFFFF' } },
             }}
           />
-        </div>
-      </BrowserRouter>
-    </AuthProvider>
+          <AppShell />
+        </Router>
+      </AuthProvider>
+    </I18nextProvider>
   );
 }
 

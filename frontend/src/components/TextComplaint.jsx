@@ -20,12 +20,7 @@ const TextComplaint = ({ onTextCaptured, isProcessing }) => {
     onTextCaptured(trimmed);
   };
 
-  const handleExample = (example) => {
-    setText(example);
-  };
-
   const handleKeyDown = (e) => {
-    // Ctrl+Enter or Cmd+Enter to submit
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
       e.preventDefault();
       handleSubmit();
@@ -33,44 +28,43 @@ const TextComplaint = ({ onTextCaptured, isProcessing }) => {
   };
 
   return (
-    <div className="w-full flex flex-col space-y-5 animate-fade-in">
-
+    <div className="w-full flex flex-col space-y-5">
       {/* Header */}
       <div className="flex items-center space-x-3">
-        <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: 'rgba(124, 58, 237, 0.12)', border: '1px solid rgba(124, 58, 237, 0.15)' }}>
-          <PenLine className="w-5 h-5 text-brand-400" />
+        <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-[#EAF3FF] border border-[#CFE2FF]">
+          <PenLine className="w-5 h-5 text-[#2457E6]" />
         </div>
         <div>
-          <h3 className="text-base font-bold" style={{ color: 'var(--text-primary)' }}>{t('input.text_heading')}</h3>
-          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>{t('input.text_subheading')}</p>
+          <h3 className="text-base font-bold text-[#102443]">{t('input.text_heading')}</h3>
+          <p className="text-xs text-[#58677C]">{t('input.text_subheading')}</p>
         </div>
       </div>
 
       {/* Textarea */}
       <div className="relative">
         <textarea
-          className="w-full min-h-[160px] text-base p-4 resize-none rounded-2xl leading-relaxed outline-none transition-all"
-          style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-default)', color: 'var(--text-primary)', boxShadow: 'var(--shadow-sm)' }}
-          onFocus={e => { e.target.style.borderColor = 'rgba(124,58,237,0.5)'; e.target.style.boxShadow = '0 0 0 3px rgba(124,58,237,0.15)'; }}
-          onBlur={e => { e.target.style.borderColor = 'var(--border-default)'; e.target.style.boxShadow = 'var(--shadow-sm)'; }}
+          className="input-paper min-h-[160px] text-base p-4 pr-10 resize-none leading-relaxed"
           value={text}
           onChange={(e) => setText(e.target.value.slice(0, charLimit))}
           onKeyDown={handleKeyDown}
           placeholder={t('input.text_placeholder')}
           disabled={isProcessing}
         />
-        {/* Clear button */}
         {text && !isProcessing && (
           <button
+            type="button"
             onClick={() => setText('')}
-            className="absolute top-3 right-3 w-6 h-6 rounded-full flex items-center justify-center transition hover:scale-110"
-            style={{ background: 'var(--glass-bg-strong)', color: 'var(--text-muted)' }}
+            aria-label="Clear complaint text"
+            className="absolute top-3 right-3 w-7 h-7 rounded-full flex items-center justify-center bg-[#F8F5EC] text-[#58677C] hover:text-[#102443] border border-[#E3E7EE] cursor-pointer"
           >
-            <X className="w-3 h-3" />
+            <X className="w-3.5 h-3.5" />
           </button>
         )}
-        {/* Char count */}
-        <div className={`absolute bottom-3 right-3 text-xs font-medium ${text.length > charLimit * 0.9 ? 'text-orange-400' : ''}`} style={text.length <= charLimit * 0.9 ? { color: 'var(--text-muted)' } : {}}>
+        <div
+          className={`mt-1.5 text-right text-xs font-medium ${
+            text.length > charLimit * 0.9 ? 'text-[#B45309]' : 'text-[#58677C]'
+          }`}
+        >
           {text.length}/{charLimit}
         </div>
       </div>
@@ -78,19 +72,17 @@ const TextComplaint = ({ onTextCaptured, isProcessing }) => {
       {/* Example prompts */}
       {!text && (
         <div>
-          <p className="text-xs font-bold uppercase tracking-wider mb-2" style={{ color: 'var(--text-muted)' }}>
+          <p className="text-xs font-bold uppercase tracking-wider mb-2 text-[#58677C]">
             {t('input.examples_label')}
           </p>
           <div className="flex flex-wrap gap-2">
             {EXAMPLE_PROMPTS.map((ex, i) => (
               <button
                 key={i}
-                onClick={() => handleExample(t(ex))}
+                type="button"
+                onClick={() => setText(t(ex))}
                 disabled={isProcessing}
-                className="text-xs px-3 py-2 rounded-lg font-medium transition-all text-left"
-                style={{ background: 'var(--glass-bg-strong)', color: 'var(--text-secondary)', border: '1px solid transparent' }}
-                onMouseEnter={e => { e.currentTarget.style.background = 'rgba(124,58,237,0.1)'; e.currentTarget.style.color = '#a78bfa'; e.currentTarget.style.borderColor = 'rgba(124,58,237,0.2)'; }}
-                onMouseLeave={e => { e.currentTarget.style.background = 'var(--glass-bg-strong)'; e.currentTarget.style.color = 'var(--text-secondary)'; e.currentTarget.style.borderColor = 'transparent'; }}
+                className="text-xs px-3 py-2 rounded-xl font-medium transition-all text-left bg-[#F8F5EC] text-[#263449] border border-[#E3E7EE] hover:bg-[#EAF3FF] hover:border-[#CFE2FF] hover:text-[#2457E6] cursor-pointer"
               >
                 {t(ex)}
               </button>
@@ -99,26 +91,25 @@ const TextComplaint = ({ onTextCaptured, isProcessing }) => {
         </div>
       )}
 
-      {/* Submit Button */}
+      {/* Submit button */}
       <button
+        type="button"
         onClick={handleSubmit}
         disabled={isProcessing || text.trim().length < 10}
-        className="w-full flex items-center justify-center gap-2 btn-primary disabled:opacity-40 disabled:cursor-not-allowed py-3.5 px-6 rounded-xl"
+        className="btn-primary w-full py-3.5 text-sm disabled:opacity-50"
       >
         {isProcessing ? (
           <>
             <Loader2 className="w-4 h-4 animate-spin" />
-            {t('voice.processing')}
+            <span>{t('voice.processing')}</span>
           </>
         ) : (
           <>
             <Send className="w-4 h-4" />
-            {t('voice.submit')}
+            <span>{t('input.submit_text_btn')}</span>
           </>
         )}
       </button>
-
-      <p className="text-xs text-center" style={{ color: 'var(--text-muted)' }}>{t('input.ctrl_enter_hint')}</p>
     </div>
   );
 };

@@ -1,187 +1,263 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
 import { useTranslation } from 'react-i18next';
-import { UserPlus, AlertCircle } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { User, Mail, Phone, Lock, Eye, EyeOff, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { useAuth } from '../context/useAuth';
+import BrandLogo from '../components/layout/BrandLogo';
+import SketchUnderline from '../components/animations/SketchUnderline';
+import indianCityImg from '../assets/illustrations/indian-city.webp';
 
 const RegisterPage = () => {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const { register } = useAuth();
+  const navigate = useNavigate();
 
-  const [formData, setFormData] = useState({
+  const [form, setForm] = useState({
     name: '',
     email: '',
     phone: '',
     password: '',
-    confirmPassword: ''
+    confirmPassword: '',
   });
-
-  const [error, setError] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    setErrorMsg('');
+    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
-  const handleRegister = async (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    setError('');
+    setErrorMsg('');
 
-    if (formData.password !== formData.confirmPassword) {
-      setError(t('auth.passwords_mismatch'));
+    if (!form.name.trim() || !form.email.trim()) {
+      setErrorMsg('Please enter your full name and email address.');
+      return;
+    }
+    if (form.password !== form.confirmPassword) {
+      setErrorMsg(t('auth.passwords_mismatch'));
+      return;
+    }
+    if (form.password.length < 6) {
+      setErrorMsg(t('auth.password_min_length'));
       return;
     }
 
     setLoading(true);
     try {
       await register({
-        name: formData.name,
-        email: formData.email,
-        phone: formData.phone,
-        password: formData.password,
-        role: 'citizen'
+        name: form.name.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        password: form.password,
+        role: 'citizen',
       });
-      navigate('/complaint-form');
+      toast.success(t('auth.account_created'));
+      navigate('/complaint-form', { replace: true });
     } catch (err) {
-      setError(err.response?.data?.error || t('auth.register_fail'));
+      const msg = err.response?.data?.message || err.response?.data?.error || t('auth.register_failed');
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-[85vh] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8 overflow-hidden relative">
-      {/* Background orbs */}
-      <div className="orb orb-violet w-[400px] h-[400px] top-[5%] right-[5%]"></div>
-      <div className="orb orb-cyan w-[350px] h-[350px] bottom-[10%] left-[5%]"></div>
-
-      <motion.div 
-        initial={{ opacity: 0, y: 40 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: "easeOut" }}
-        className="max-w-md w-full space-y-8 p-10 rounded-3xl relative overflow-hidden flex flex-col"
-        style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-lg), var(--shadow-glow)' }}
-      >
-
-        {/* Decorative blurs */}
-        <div className="absolute -top-10 -right-10 w-40 h-40 rounded-full blur-2xl" style={{ background: 'rgba(124, 58, 237, 0.08)' }}></div>
-        <div className="absolute -bottom-10 -left-10 w-40 h-40 rounded-full blur-2xl" style={{ background: 'rgba(6, 182, 212, 0.06)' }}></div>
-
-        <motion.div 
-          initial={{ scale: 0.8, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          transition={{ delay: 0.2, duration: 0.5 }}
-          className="text-center relative z-10 mb-2"
-        >
-          <div className="mx-auto w-12 h-12 rounded-xl flex items-center justify-center shadow-lg mb-4" style={{ background: 'var(--gradient-primary)' }}>
-            <UserPlus className="w-6 h-6 text-white" />
-          </div>
-          <h2 className="text-3xl font-bold tracking-tight" style={{ fontFamily: 'var(--font-heading)', color: 'var(--text-primary)' }}>
-            {t('auth.register_btn')}
-          </h2>
-          <p className="mt-2 text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
-            {t('auth.join')}
-          </p>
-        </motion.div>
-
-        {error && (
-          <motion.div initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} className="p-4 rounded-xl text-sm flex items-start space-x-2 relative z-10 m-0" style={{ background: 'rgba(239, 68, 68, 0.1)', color: '#fca5a5', border: '1px solid rgba(239, 68, 68, 0.2)' }}>
-            <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 text-red-400" />
-            <p className="font-medium">{error}</p>
-          </motion.div>
-        )}
-
-        <form onSubmit={handleRegister} className="space-y-5 relative z-10 m-0">
+    <div className="min-h-[calc(100vh-4rem)] pt-20 pb-12 px-4 sm:px-6 lg:px-8 bg-[#FFFCF5] flex items-center">
+      <div className="max-w-6xl mx-auto w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+        {/* Left Visual Column (Desktop) */}
+        <div className="hidden lg:flex lg:col-span-6 flex-col justify-between rounded-3xl bg-[#F8F5EC] border border-[#E3E7EE] p-10 min-h-[600px]">
           <div>
-            <label className="block text-sm font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>{t('auth.full_name')}</label>
-            <input
-              type="text"
-              name="name"
-              value={formData.name}
-              onChange={handleChange}
-              className="input-dark"
-              placeholder="Ramesh Kumar"
-              required
+            <BrandLogo size={38} />
+            <h1 className="mt-8 text-4xl font-extrabold text-[#102443] leading-[1.15] font-[var(--font-heading)]">
+              Join citizens making{' '}
+              <span className="relative inline-block text-[#2457E6]">
+                cities clearer.
+                <SketchUnderline color="#FFBC42" strokeWidth={4} delay={0.2} className="-mt-1" />
+              </span>
+            </h1>
+            <ul className="mt-6 space-y-3 text-sm text-[#263449]">
+              <li className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-[#16805B] shrink-0" />
+                Submit voice or typed complaints in 8 Indian languages
+              </li>
+              <li className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-[#16805B] shrink-0" />
+                Attach photos with automatic ward/GPS detection
+              </li>
+              <li className="flex items-center gap-2.5">
+                <CheckCircle2 className="w-4 h-4 text-[#16805B] shrink-0" />
+                Follow real-time progress with your unique Tracking ID
+              </li>
+            </ul>
+          </div>
+
+          <div className="mt-8">
+            <img
+              src={indianCityImg}
+              alt="Illustrated Indian street and neighbourhood buildings"
+              className="w-full h-auto max-h-56 object-contain mix-blend-multiply"
             />
           </div>
-
-          <div>
-            <label className="block text-sm font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>{t('auth.email')}</label>
-            <input
-              type="email"
-              name="email"
-              value={formData.email}
-              onChange={handleChange}
-              className="input-dark"
-              placeholder="ramesh@example.com"
-              required
-              autoComplete="off"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>{t('auth.phone')}</label>
-            <input
-              type="tel"
-              name="phone"
-              value={formData.phone}
-              onChange={handleChange}
-              className="input-dark"
-              placeholder="+91 9876543210"
-              autoComplete="off"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>{t('auth.password')}</label>
-              <input
-                type="password"
-                name="password"
-                value={formData.password}
-                onChange={handleChange}
-                className="input-dark"
-                required
-                minLength="6"
-                autoComplete="new-password"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-semibold mb-1.5" style={{ color: 'var(--text-secondary)' }}>{t('auth.confirm_password')}</label>
-              <input
-                type="password"
-                name="confirmPassword"
-                value={formData.confirmPassword}
-                onChange={handleChange}
-                className="input-dark"
-                required
-                autoComplete="new-password"
-              />
-            </div>
-          </div>
-
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.98 }}
-            type="submit"
-            disabled={loading}
-            className="w-full flex justify-center items-center mt-2 py-3.5 px-4 rounded-xl text-sm font-bold text-white btn-primary disabled:opacity-50"
-          >
-            {loading ? t('auth.creating') : t('auth.sign_up')}
-          </motion.button>
-        </form>
-
-        <div className="text-center relative z-10 m-0 mt-4">
-          <p className="text-sm font-medium" style={{ color: 'var(--text-secondary)' }}>
-            {t('auth.have_account')}{' '}
-            <Link to="/login" className="font-bold text-brand-400 hover:text-brand-300 hover:underline transition">
-              {t('auth.log_in')}
-            </Link>
-          </p>
         </div>
-      </motion.div>
+
+        {/* Right Clean Form Card */}
+        <div className="lg:col-span-6 max-w-md w-full mx-auto">
+          <div className="rounded-3xl bg-white border border-[#E3E7EE] p-7 sm:p-9 shadow-md">
+            <div className="mb-6">
+              <p className="text-xs font-bold uppercase tracking-wider text-[#2457E6]">
+                Citizen Account
+              </p>
+              <h2 className="mt-1 text-2xl font-extrabold text-[#102443] font-[var(--font-heading)]">
+                {t('auth.register_title')}
+              </h2>
+            </div>
+
+            {errorMsg && (
+              <div
+                role="alert"
+                className="mb-5 flex items-start gap-2.5 rounded-xl bg-[#FDF2F2] border border-[#F5C6C6] px-4 py-3 text-xs sm:text-sm text-[#C63737]"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+              <div>
+                <label htmlFor="reg-name" className="block text-xs font-semibold text-[#263449] mb-1.5">
+                  {t('auth.name_label')}
+                </label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-[#58677C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="reg-name"
+                    name="name"
+                    type="text"
+                    required
+                    value={form.name}
+                    onChange={handleChange}
+                    placeholder="Aarav Sharma"
+                    className="input-paper pl-10 pr-4 py-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="reg-email" className="block text-xs font-semibold text-[#263449] mb-1.5">
+                  {t('auth.email_label')}
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-[#58677C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="reg-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={form.email}
+                    onChange={handleChange}
+                    placeholder="aarav@example.com"
+                    className="input-paper pl-10 pr-4 py-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="reg-phone" className="block text-xs font-semibold text-[#263449] mb-1.5">
+                  {t('auth.phone_label')}
+                </label>
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-[#58677C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    id="reg-phone"
+                    name="phone"
+                    type="tel"
+                    value={form.phone}
+                    onChange={handleChange}
+                    placeholder="+91 98765 43210"
+                    className="input-paper pl-10 pr-4 py-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="reg-pass" className="block text-xs font-semibold text-[#263449] mb-1.5">
+                    {t('auth.password_label')}
+                  </label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-[#58677C] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      id="reg-pass"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={form.password}
+                      onChange={handleChange}
+                      placeholder="Min 6 chars"
+                      className="input-paper pl-10 pr-9 py-3 text-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#58677C] hover:text-[#102443] cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="reg-confirm" className="block text-xs font-semibold text-[#263449] mb-1.5">
+                    {t('auth.confirm_password_label')}
+                  </label>
+                  <input
+                    id="reg-confirm"
+                    name="confirmPassword"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    value={form.confirmPassword}
+                    onChange={handleChange}
+                    placeholder="Repeat password"
+                    className="input-paper px-3.5 py-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="btn-primary w-full py-3 text-sm mt-2 disabled:opacity-60"
+              >
+                {loading ? (
+                  <>
+                    <span className="w-4 h-4 rounded-full border-2 border-white border-t-transparent animate-spin" />
+                    Creating account…
+                  </>
+                ) : (
+                  <>
+                    {t('auth.register_btn')}
+                    <ArrowRight className="w-4 h-4" />
+                  </>
+                )}
+              </button>
+            </form>
+
+            <p className="mt-6 text-center text-sm text-[#58677C]">
+              {t('auth.already_have_account')}{' '}
+              <Link to="/login" className="font-semibold text-[#2457E6] hover:underline">
+                {t('auth.login_link')}
+              </Link>
+            </p>
+          </div>
+        </div>
+      </div>
     </div>
   );
 };

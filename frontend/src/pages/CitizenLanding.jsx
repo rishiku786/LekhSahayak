@@ -1,22 +1,180 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { io } from 'socket.io-client';
 import { useNavigate, Link, Navigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import VoiceRecorder from '../components/VoiceRecorder';
 import ImageUploader from '../components/ImageUploader';
-import { AlertTriangle, MapPin, Navigation, ArrowRight, Mic, Pen, Camera, X, ArrowLeft, ChevronDown } from 'lucide-react';
+import {
+  AlertTriangle,
+  MapPin,
+  Navigation,
+  ArrowRight,
+  Mic,
+  Pen,
+  Camera,
+  X,
+  ArrowLeft,
+  ChevronDown,
+  Copy,
+  Check,
+  FileText,
+} from 'lucide-react';
 import api from '../utils/api';
 import { createIdempotencyTracker, getGuestSubmissionContext } from '../utils/idempotency';
 import toast from 'react-hot-toast';
-import { useAuth } from '../context/AuthContext';
-import { motion } from 'framer-motion';
+import { useAuth } from '../context/useAuth';
+import SketchUnderline from '../components/animations/SketchUnderline';
+import SketchCheck from '../components/animations/SketchCheck';
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
+const LOCATION_DATA = {
+  Rewari: {
+    Rewari: ['Rewari City', 'Beriawas', 'Dharuhera', 'Gokalgarh', 'Khatawali', 'Majra Sheoraj', 'Kanina', 'Gudha'],
+    Kosli: ['Kosli', 'Jatusana', 'Guraora', 'Nahar', 'Bhojawas', 'Khori'],
+    Bawal: ['Bawal City', 'Asahi', 'Banipur', 'Kasola', 'Bohtwas', 'Shahjahanpur'],
+  },
+  Gurugram: {
+    Gurgaon: ['Sector 14', 'Sector 56', 'Cyber City', 'Sushant Lok', 'DLF Phase 1', 'Sector 29'],
+    Pataudi: ['Pataudi City', 'Jatauli', 'Bhora Kalan', 'Haily Mandi'],
+    Sohna: ['Sohna City', 'Bhondsi', 'Damdama', 'Raisina'],
+    Manesar: ['IMT Manesar', 'Sector 8 Manesar', 'Kasan'],
+  },
+  Faridabad: {
+    Faridabad: ['NIT', 'Ballabgarh', 'Old Faridabad', 'Surajkund', 'Sector 21', 'Sector 16A'],
+    Tigaon: ['Tigaon', 'Mohna', 'Dayalpur'],
+  },
+  Hisar: {
+    Hisar: ['Hisar City', 'Sector 14', 'Sector 15', 'Model Town'],
+    Hansi: ['Hansi City', 'Umra', 'Sisai'],
+    Barwala: ['Barwala City', 'Dhana Kalan'],
+  },
+  Rohtak: {
+    Rohtak: ['Rohtak City', 'Asthal Bohar', 'Kalanaur'],
+    Meham: ['Meham', 'Dighal', 'Beri'],
+  },
+  Karnal: {
+    Karnal: ['Karnal City', 'Sector 6', 'NDRI Campus', 'Kunjpura'],
+    Nilokheri: ['Nilokheri', 'Indri'],
+    Gharaunda: ['Gharaunda', 'Bastli'],
+  },
+  Panipat: {
+    Panipat: ['Panipat City', 'Sector 25', 'Model Town', 'GT Road Area'],
+    Samalkha: ['Samalkha', 'Israna'],
+  },
+  Ambala: {
+    'Ambala City': ['Ambala City', 'Ambala Cantt', 'Panjokhra'],
+    Barara: ['Barara', 'Naraingarh'],
+  },
+  Sonipat: {
+    Sonipat: ['Sonipat City', 'Kundli', 'Rai', 'Murthal'],
+    Ganaur: ['Ganaur', 'Gohana'],
+  },
+  Jhajjar: {
+    Jhajjar: ['Jhajjar City', 'Machhrauli', 'Beri'],
+    Bahadurgarh: ['Bahadurgarh City', 'Sector 6', 'Sector 11'],
+  },
+  Mahendragarh: {
+    Mahendragarh: ['Mahendragarh City', 'Ateli', 'Kanina'],
+    Narnaul: ['Narnaul City', 'Nangal Chaudhary'],
+  },
+  Bhiwani: {
+    Bhiwani: ['Bhiwani City', 'Loharu', 'Tosham'],
+    'Charkhi Dadri': ['Charkhi Dadri', 'Badhra'],
+  },
+};
+
+function ManualLocationSelector({
+  district,
+  setDistrict,
+  tehsil,
+  setTehsil,
+  village,
+  setVillage,
+  colony,
+  setColony,
+  onConfirm,
+  t,
+}) {
+  return (
+    <div className="space-y-2.5 mt-3">
+      <select
+        value={district}
+        onChange={(e) => {
+          setDistrict(e.target.value);
+          setTehsil('');
+          setVillage('');
+          setColony('');
+        }}
+        className="input-paper px-3.5 py-2.5 text-sm"
+      >
+        <option value="">{t('location.select_district')}</option>
+        {Object.keys(LOCATION_DATA).map((d) => (
+          <option key={d} value={d}>
+            {d}
+          </option>
+        ))}
+      </select>
+
+      {district && (
+        <select
+          value={tehsil}
+          onChange={(e) => {
+            setTehsil(e.target.value);
+            setVillage('');
+            setColony('');
+          }}
+          className="input-paper px-3.5 py-2.5 text-sm"
+        >
+          <option value="">{t('location.select_tehsil')}</option>
+          {Object.keys(LOCATION_DATA[district]).map((teh) => (
+            <option key={teh} value={teh}>
+              {teh}
+            </option>
+          ))}
+        </select>
+      )}
+
+      {tehsil && (
+        <select
+          value={village}
+          onChange={(e) => setVillage(e.target.value)}
+          className="input-paper px-3.5 py-2.5 text-sm"
+        >
+          <option value="">{t('location.select_village')}</option>
+          {LOCATION_DATA[district][tehsil].map((v) => (
+            <option key={v} value={v}>
+              {v}
+            </option>
+          ))}
+        </select>
+      )}
+
+      {village && (
+        <input
+          type="text"
+          value={colony}
+          onChange={(e) => setColony(e.target.value)}
+          placeholder={t('location.colony_placeholder')}
+          className="input-paper px-3.5 py-2.5 text-sm"
+        />
+      )}
+
+      {village && (
+        <button
+          type="button"
+          onClick={onConfirm}
+          className="w-full py-2.5 rounded-xl bg-[#16805B] hover:bg-[#12684A] text-white font-semibold text-sm transition cursor-pointer"
+        >
+          {t('location.confirm_location')}
+        </button>
+      )}
+    </div>
+  );
+}
 
 const CitizenLanding = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { user } = useAuth();
+
   const [isProcessing, setIsProcessing] = useState(false);
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState('voice');
@@ -27,84 +185,89 @@ const CitizenLanding = () => {
   const [showLocationPopup, setShowLocationPopup] = useState(false);
   const [photoLocationDetecting, setPhotoLocationDetecting] = useState(false);
   const [photoLocationResult, setPhotoLocationResult] = useState(null);
+  const [submittedResult, setSubmittedResult] = useState(null);
+  const [copiedId, setCopiedId] = useState(false);
 
-  // Cascading Location States
   const [district, setDistrict] = useState('');
   const [tehsil, setTehsil] = useState('');
   const [village, setVillage] = useState('');
   const [colony, setColony] = useState('');
   const [showManualAddress, setShowManualAddress] = useState(false);
 
-  const locationData = {
-    'Rewari': {
-      'Rewari': ['Rewari City', 'Beriawas', 'Dharuhera', 'Gokalgarh', 'Khatawali', 'Majra Sheoraj', 'Kanina', 'Gudha'],
-      'Kosli': ['Kosli', 'Jatusana', 'Guraora', 'Nahar', 'Bhojawas', 'Khori'],
-      'Bawal': ['Bawal City', 'Asahi', 'Banipur', 'Kasola', 'Bohtwas', 'Shahjahanpur']
-    },
-    'Gurugram': {
-      'Gurgaon': ['Sector 14', 'Sector 56', 'Cyber City', 'Sushant Lok', 'DLF Phase 1', 'Sector 29'],
-      'Pataudi': ['Pataudi City', 'Jatauli', 'Bhora Kalan', 'Haily Mandi'],
-      'Sohna': ['Sohna City', 'Bhondsi', 'Damdama', 'Raisina'],
-      'Manesar': ['IMT Manesar', 'Sector 8 Manesar', 'Kasan']
-    },
-    'Faridabad': {
-      'Faridabad': ['NIT', 'Ballabgarh', 'Old Faridabad', 'Surajkund', 'Sector 21', 'Sector 16A'],
-      'Tigaon': ['Tigaon', 'Mohna', 'Dayalpur']
-    },
-    'Hisar': {
-      'Hisar': ['Hisar City', 'Sector 14', 'Sector 15', 'Model Town'],
-      'Hansi': ['Hansi City', 'Umra', 'Sisai'],
-      'Barwala': ['Barwala City', 'Dhana Kalan']
-    },
-    'Rohtak': {
-      'Rohtak': ['Rohtak City', 'Asthal Bohar', 'Kalanaur'],
-      'Meham': ['Meham', 'Dighal', 'Beri']
-    },
-    'Karnal': {
-      'Karnal': ['Karnal City', 'Sector 6', 'NDRI Campus', 'Kunjpura'],
-      'Nilokheri': ['Nilokheri', 'Indri'],
-      'Gharaunda': ['Gharaunda', 'Bastli']
-    },
-    'Panipat': {
-      'Panipat': ['Panipat City', 'Sector 25', 'Model Town', 'GT Road Area'],
-      'Samalkha': ['Samalkha', 'Israna']
-    },
-    'Ambala': {
-      'Ambala City': ['Ambala City', 'Ambala Cantt', 'Panjokhra'],
-      'Barara': ['Barara', 'Naraingarh']
-    },
-    'Sonipat': {
-      'Sonipat': ['Sonipat City', 'Kundli', 'Rai', 'Murthal'],
-      'Ganaur': ['Ganaur', 'Gohana']
-    },
-    'Jhajjar': {
-      'Jhajjar': ['Jhajjar City', 'Machhrauli', 'Beri'],
-      'Bahadurgarh': ['Bahadurgarh City', 'Sector 6', 'Sector 11']
-    },
-    'Mahendragarh': {
-      'Mahendragarh': ['Mahendragarh City', 'Ateli', 'Kanina'],
-      'Narnaul': ['Narnaul City', 'Nangal Chaudhary']
-    },
-    'Bhiwani': {
-      'Bhiwani': ['Bhiwani City', 'Loharu', 'Tosham'],
-      'Charkhi Dadri': ['Charkhi Dadri', 'Badhra']
-    }
-  };
+  const lastDetectedFileRef = useRef(null);
+  const idempotencyTrackerRef = useRef(null);
+  const submissionInFlightRef = useRef(false);
 
+  useEffect(() => {
+    idempotencyTrackerRef.current = createIdempotencyTracker();
+  }, []);
+
+  const handlePhotoUpload = useCallback(
+    async (newImages) => {
+      setImages(newImages);
+
+      if (newImages.length === 0) {
+        setPhotoLocationResult(null);
+        lastDetectedFileRef.current = null;
+        return;
+      }
+
+      const firstFile = newImages[0];
+      const fileKey = firstFile.name + firstFile.size;
+      if (lastDetectedFileRef.current === fileKey) return;
+      lastDetectedFileRef.current = fileKey;
+
+      setPhotoLocationDetecting(true);
+      setPhotoLocationResult(null);
+      try {
+        const formData = new FormData();
+        formData.append('image', firstFile);
+        const res = await api.post('/detect-location', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+
+        if (res.data.found) {
+          setPhotoLocationResult(res.data);
+
+          if (res.data.lat && res.data.lng) {
+            setLocation((prev) => {
+              if (!prev || (prev.lat === 0 && prev.lng === 0) || prev.aiText) {
+                return { lat: res.data.lat, lng: res.data.lng };
+              }
+              return prev;
+            });
+            toast.success(t('toast.location_from_photo', { address: res.data.address }));
+          } else {
+            setLocation((prev) => {
+              if (!prev) {
+                return { lat: 0, lng: 0, aiText: res.data.address };
+              }
+              return prev;
+            });
+            toast.success(t('toast.ai_guess', { address: res.data.address }));
+          }
+        } else {
+          setPhotoLocationResult({ found: false });
+        }
+      } catch (err) {
+        console.error('Photo location detection failed:', err);
+      } finally {
+        setPhotoLocationDetecting(false);
+      }
+    },
+    [t]
+  );
+
+  // Redirect staff users AFTER all hooks so React hook rules stay strictly satisfied
   if (user && ['super_admin', 'department_head', 'officer'].includes(user.role)) {
     return <Navigate to="/admin" replace />;
   }
-
-  useEffect(() => {
-    const newSocket = io(SOCKET_URL);
-    return () => newSocket.close();
-  }, []);
 
   const captureLocation = () => {
     setIsLocating(true);
     if ('geolocation' in navigator) {
       navigator.geolocation.getCurrentPosition(
-        position => {
+        (position) => {
           setLocation({ lat: position.coords.latitude, lng: position.coords.longitude });
           toast.success(t('toast.location_captured'));
           setIsLocating(false);
@@ -121,74 +284,20 @@ const CitizenLanding = () => {
     }
   };
 
-  const lastDetectedFileRef = useRef(null);
-  const idempotencyTrackerRef = useRef(null);
-  if (!idempotencyTrackerRef.current) {
-    idempotencyTrackerRef.current = createIdempotencyTracker();
-  }
-  const submissionInFlightRef = useRef(false);
-
-  const handlePhotoUpload = useCallback(async (newImages) => {
-    setImages(newImages);
-
-    if (newImages.length === 0) {
-      setPhotoLocationResult(null);
-      lastDetectedFileRef.current = null;
-      return;
-    }
-
-    const firstFile = newImages[0];
-    const fileKey = firstFile.name + firstFile.size;
-    if (lastDetectedFileRef.current === fileKey) return;
-    lastDetectedFileRef.current = fileKey;
-
-    setPhotoLocationDetecting(true);
-    setPhotoLocationResult(null);
-    try {
-      const formData = new FormData();
-      formData.append('image', firstFile);
-      const res = await api.post('/detect-location', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
-      });
-
-      if (res.data.found) {
-        setPhotoLocationResult(res.data);
-
-        if (res.data.lat && res.data.lng) {
-          setLocation(prev => {
-            if (!prev || (prev.lat === 0 && prev.lng === 0) || prev.aiText) {
-              return { lat: res.data.lat, lng: res.data.lng };
-            }
-            return prev;
-          });
-          toast.success(t('toast.location_from_photo', { address: res.data.address }));
-        } else {
-          setLocation(prev => {
-            if (!prev) {
-              return { lat: 0, lng: 0, aiText: res.data.address };
-            }
-            return prev;
-          });
-          toast.success(t('toast.ai_guess', { address: res.data.address }));
-        }
-      } else {
-        setPhotoLocationResult({ found: false });
-      }
-    } catch (err) {
-      console.error('Photo location detection failed:', err);
-    } finally {
-      setPhotoLocationDetecting(false);
-    }
-  }, []);
+  const confirmManualLocation = () => {
+    const addrItems = [colony.trim(), village, tehsil, district, 'Haryana'].filter(Boolean);
+    setLocation({ lat: 0, lng: 0, aiText: addrItems.join(', ') });
+    setShowManualAddress(false);
+    setShowLocationPopup(false);
+    toast.success(t('location.manual_saved'));
+  };
 
   const submitComplaint = async (text) => {
-    if (submissionInFlightRef.current) {
-      return;
-    }
+    if (submissionInFlightRef.current) return;
 
     const hasText = text && text.trim().length > 0;
     const hasLocation = location || (photoLocationResult && photoLocationResult.address) || hasText;
-    
+
     if (!hasLocation) {
       setShowLocationPopup(true);
       return;
@@ -197,6 +306,10 @@ const CitizenLanding = () => {
     if (activeTab === 'photo' && images.length === 0) {
       toast.error(t('voice.err_no_photo'));
       return;
+    }
+
+    if (!idempotencyTrackerRef.current) {
+      idempotencyTrackerRef.current = createIdempotencyTracker();
     }
 
     submissionInFlightRef.current = true;
@@ -229,7 +342,7 @@ const CitizenLanding = () => {
         formData.append('locationText', locationTextValue);
       }
 
-      images.forEach(img => formData.append('images', img));
+      images.forEach((img) => formData.append('images', img));
 
       const idempotencyKey = idempotencyTrackerRef.current.getKeyForPayload({
         message: normalizedMessage,
@@ -256,10 +369,9 @@ const CitizenLanding = () => {
       } else {
         toast.success(t('toast.complaint_filed'));
       }
-      navigate(`/complaint/${result.trackingId}`);
+      setSubmittedResult(result);
     } catch (err) {
       const status = err.response?.status;
-      // Preserve key on network/5xx/503 retries; reset on terminal 400 validation or 409 payload mismatch
       if (status === 400 || (status === 409 && !err.response?.headers?.['retry-after'])) {
         idempotencyTrackerRef.current.reset();
       }
@@ -270,441 +382,438 @@ const CitizenLanding = () => {
     }
   };
 
+  const handleCopyTrackingId = async () => {
+    if (!submittedResult?.trackingId || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(submittedResult.trackingId);
+      setCopiedId(true);
+      toast.success('Tracking ID copied');
+      setTimeout(() => setCopiedId(false), 2000);
+    } catch {
+      toast.error('Unable to copy automatically');
+    }
+  };
+
   const tabs = [
     { id: 'voice', label: t('voice.tab_voice'), icon: <Mic className="w-4 h-4" /> },
-    { id: 'type',  label: t('voice.tab_type'),  icon: <Pen className="w-4 h-4" /> },
+    { id: 'type', label: t('voice.tab_type'), icon: <Pen className="w-4 h-4" /> },
     { id: 'photo', label: t('voice.tab_photo'), icon: <Camera className="w-4 h-4" /> },
   ];
 
-  const selectStyle = {
-    width: '100%',
-    padding: '10px 14px',
-    borderRadius: 'var(--radius-md)',
-    border: '1px solid var(--border-default)',
-    background: 'var(--bg-surface)',
-    color: 'var(--text-primary)',
-    fontSize: '0.875rem',
-    fontWeight: 500,
-    outline: 'none',
-    transition: 'all 0.2s ease',
-  };
+  // Success confirmation card after real backend confirmation
+  if (submittedResult) {
+    return (
+      <div className="min-h-[calc(100vh-4rem)] pt-24 pb-16 px-4 bg-[#FFFCF5] flex items-center justify-center">
+        <div className="max-w-lg w-full rounded-3xl bg-white border border-[#D2DAE6] p-8 sm:p-10 shadow-lg text-center space-y-6">
+          <div className="flex justify-center">
+            <SketchCheck size={64} />
+          </div>
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-[#16805B]">
+              {submittedResult.isDuplicate ? 'Existing Issue Linked' : 'Complaint Registered'}
+            </p>
+            <h1 className="mt-1 text-2xl sm:text-3xl font-extrabold text-[#102443] font-[var(--font-heading)]">
+              Your grievance is logged.
+            </h1>
+            <p className="mt-2 text-sm text-[#58677C]">
+              Save this Tracking ID to check officer updates and live progress at any time.
+            </p>
+          </div>
+
+          <div className="rounded-2xl bg-[#F8F5EC] border border-[#E3E7EE] p-5 flex items-center justify-between gap-3">
+            <div className="text-left">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#58677C]">
+                Tracking ID
+              </span>
+              <p className="text-2xl font-extrabold font-mono text-[#2457E6]">
+                {submittedResult.trackingId}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyTrackingId}
+              className="btn-secondary px-3.5 py-2 text-xs bg-white"
+            >
+              {copiedId ? <Check className="w-4 h-4 text-[#16805B]" /> : <Copy className="w-4 h-4" />}
+              {copiedId ? 'Copied' : 'Copy ID'}
+            </button>
+          </div>
+
+          <div className="flex flex-col sm:flex-row gap-3">
+            <button
+              type="button"
+              onClick={() => navigate(`/complaint/${submittedResult.trackingId}`)}
+              className="btn-primary flex-1 py-3.5 text-sm"
+            >
+              View Live Timeline
+              <ArrowRight className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSubmittedResult(null);
+                setTypedText('');
+                setImages([]);
+                setLocation(null);
+              }}
+              className="btn-secondary py-3.5 px-5 text-sm"
+            >
+              Submit Another
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: "easeOut" }} className="w-full flex-grow flex flex-col items-center justify-center py-12 px-2 relative">
-
-      {/* Background orbs */}
-      <div className="orb orb-violet w-[350px] h-[350px] top-[5%] left-[5%]"></div>
-      <div className="orb orb-cyan w-[250px] h-[250px] bottom-[10%] right-[5%]"></div>
-
-      {/* Location Popup */}
+    <div className="min-h-[calc(100vh-4rem)] pt-24 pb-16 px-4 sm:px-6 bg-[#FFFCF5]">
+      {/* Location Modal Popup */}
       {showLocationPopup && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)' }}>
-          <div className="rounded-3xl p-8 max-w-sm w-full animate-fade-in max-h-[90vh] overflow-y-auto" style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-lg)' }}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#102443]/40 backdrop-blur-xs">
+          <div className="rounded-3xl bg-white border border-[#D2DAE6] p-7 max-w-sm w-full shadow-lg max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-start mb-4">
-              <div className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.15)' }}>
-                <MapPin className="w-6 h-6 text-red-400" />
+              <div className="w-11 h-11 rounded-2xl flex items-center justify-center bg-[#EAF3FF] border border-[#CFE2FF]">
+                <MapPin className="w-5 h-5 text-[#2457E6]" />
               </div>
-              <button onClick={() => setShowLocationPopup(false)} style={{ color: 'var(--text-muted)' }}>
+              <button
+                type="button"
+                onClick={() => setShowLocationPopup(false)}
+                aria-label="Close location modal"
+                className="p-1 text-[#58677C] hover:text-[#102443] cursor-pointer"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <h3 className="text-xl font-bold mb-2" style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-heading)' }}>{t('voice.loc_title')}</h3>
-            <p className="mb-6 leading-relaxed text-sm" style={{ color: 'var(--text-secondary)' }}>
-              {t('voice.loc_desc')}
-            </p>
+            <h3 className="text-xl font-bold text-[#102443] font-[var(--font-heading)] mb-1.5">
+              {t('voice.loc_title')}
+            </h3>
+            <p className="text-sm text-[#58677C] leading-relaxed mb-5">{t('voice.loc_desc')}</p>
 
             <button
+              type="button"
               onClick={captureLocation}
               disabled={isLocating}
-              className="w-full py-3 font-bold rounded-xl transition-all flex items-center justify-center gap-2 mb-4 hover:scale-[1.02]"
-              style={{ background: 'var(--gradient-primary)', color: 'white', boxShadow: '0 4px 16px rgba(124,58,237,0.3)' }}
+              className="btn-primary w-full py-3 text-sm mb-4"
             >
-              {isLocating
-                ? <><Navigation className="w-4 h-4 animate-spin" /> {t('toast.locating')}</>
-                : <><MapPin className="w-4 h-4" /> {t('voice.loc_btn')}</>
-              }
+              {isLocating ? (
+                <>
+                  <Navigation className="w-4 h-4 animate-spin" /> {t('toast.locating')}
+                </>
+              ) : (
+                <>
+                  <MapPin className="w-4 h-4" /> {t('voice.loc_btn')}
+                </>
+              )}
             </button>
 
             <div className="relative flex py-2 items-center">
-              <div className="flex-grow" style={{ borderTop: '1px solid var(--border-subtle)' }}></div>
-              <span className="flex-shrink-0 mx-4 text-xs uppercase font-bold tracking-wider" style={{ color: 'var(--text-muted)' }}>{t('location.or_manual')}</span>
-              <div className="flex-grow" style={{ borderTop: '1px solid var(--border-subtle)' }}></div>
+              <div className="flex-grow border-t border-[#E3E7EE]" />
+              <span className="mx-3 text-[11px] uppercase font-bold tracking-wider text-[#58677C]">
+                {t('location.or_manual')}
+              </span>
+              <div className="flex-grow border-t border-[#E3E7EE]" />
             </div>
 
-            <div className="space-y-3 mt-4">
-              <select value={district} onChange={e => { setDistrict(e.target.value); setTehsil(''); setVillage(''); setColony(''); }} style={selectStyle}>
-                <option value="">{t('location.select_district')}</option>
-                {Object.keys(locationData).map(d => <option key={d} value={d}>{d}</option>)}
-              </select>
+            <ManualLocationSelector
+              district={district}
+              setDistrict={setDistrict}
+              tehsil={tehsil}
+              setTehsil={setTehsil}
+              village={village}
+              setVillage={setVillage}
+              colony={colony}
+              setColony={setColony}
+              onConfirm={confirmManualLocation}
+              t={t}
+            />
 
-              {district && (
-                <select value={tehsil} onChange={e => { setTehsil(e.target.value); setVillage(''); setColony(''); }} style={selectStyle} className="animate-fade-in">
-                  <option value="">{t('location.select_tehsil')}</option>
-                  {Object.keys(locationData[district]).map(teh => <option key={teh} value={teh}>{teh}</option>)}
-                </select>
-              )}
-
-              {tehsil && (
-                <select value={village} onChange={e => setVillage(e.target.value)} style={selectStyle} className="animate-fade-in">
-                  <option value="">{t('location.select_village')}</option>
-                  {locationData[district][tehsil].map(v => <option key={v} value={v}>{v}</option>)}
-                </select>
-              )}
-
-              {village && (
-                <input type="text" value={colony} onChange={e => setColony(e.target.value)} placeholder={t('location.colony_placeholder')} className="input-dark animate-fade-in text-sm" />
-              )}
-
-              {village && (
-                <button
-                  onClick={() => {
-                    const addrItems = [colony.trim(), village, tehsil, district, 'Haryana'].filter(Boolean);
-                    setLocation({ lat: 0, lng: 0, aiText: addrItems.join(', ') });
-                    setShowLocationPopup(false);
-                    toast.success(t('location.manual_saved'));
-                  }}
-                  className="w-full py-2.5 mt-2 font-bold rounded-xl transition-all animate-fade-in hover:scale-[1.01]"
-                  style={{ background: 'linear-gradient(135deg, #059669, #10b981)', color: 'white' }}
-                >
-                  ✅ {t('location.confirm_location')}
-                </button>
-              )}
-            </div>
-
-            <button onClick={() => setShowLocationPopup(false)} className="w-full py-2 mt-4 text-sm rounded-xl transition" style={{ color: 'var(--text-muted)' }}>
+            <button
+              type="button"
+              onClick={() => setShowLocationPopup(false)}
+              className="w-full py-2 mt-4 text-xs font-semibold text-[#58677C] hover:text-[#102443] cursor-pointer"
+            >
               {t('voice.loc_later')}
             </button>
           </div>
         </div>
       )}
 
-      {/* Back */}
-      <div className="w-full max-w-xl px-2 mb-4 relative z-10">
-        <button onClick={() => navigate(-1)} className="inline-flex items-center text-sm transition font-medium hover:text-brand-400" style={{ color: 'var(--text-muted)' }}>
-          <ArrowLeft className="w-4 h-4 mr-1" /> {t('nav.back_home')}
+      <div className="max-w-2xl mx-auto">
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-[#58677C] hover:text-[#2457E6] mb-6 cursor-pointer"
+        >
+          <ArrowLeft className="w-4 h-4" /> {t('nav.back_home')}
         </button>
-      </div>
 
-      <div className="text-center space-y-4 mb-10 max-w-2xl px-4 relative z-10">
-        <h2 className="text-display tracking-tight leading-tight" style={{ fontFamily: 'var(--font-heading)', color: 'var(--text-primary)' }}>
-          {t('app.subtitle')}
-        </h2>
-        <p className="text-lg leading-relaxed font-medium" style={{ color: 'var(--text-secondary)' }}>
-          {t('app.description')}
-        </p>
-      </div>
-
-      {error && (
-        <div className="mb-6 p-4 rounded-xl flex items-center space-x-3 w-full max-w-lg relative z-10" style={{ background: 'rgba(239, 68, 68, 0.08)', color: '#fca5a5', border: '1px solid rgba(239, 68, 68, 0.15)' }}>
-          <AlertTriangle className="w-5 h-5 flex-shrink-0 text-red-400" />
-          <p className="text-sm font-medium">{error}</p>
+        {/* Friendly Personalized Editorial Header */}
+        <div className="text-center mb-8">
+          <p className="text-xs font-bold uppercase tracking-wider text-[#2457E6]">
+            {user?.name ? `Namaste, ${user.name}` : 'Citizen Complaint Desk'}
+          </p>
+          <h1 className="mt-2 text-3xl sm:text-4xl font-extrabold text-[#102443] font-[var(--font-heading)] tracking-tight">
+            {t('app.subtitle')}
+            <SketchUnderline color="#FFBC42" strokeWidth={4} className="max-w-[180px] mx-auto -mt-1" />
+          </h1>
+          <p className="mt-3 text-sm sm:text-base text-[#58677C] max-w-lg mx-auto">
+            {t('app.description')}
+          </p>
         </div>
-      )}
 
-      <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 0.2 }} className="w-full rounded-3xl max-w-xl mx-auto flex flex-col relative overflow-hidden z-10" style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-lg), var(--shadow-glow)' }}>
+        {error && (
+          <div
+            role="alert"
+            className="mb-6 p-4 rounded-2xl flex items-center gap-3 bg-[#FDF2F2] border border-[#F5C6C6] text-[#C63737]"
+          >
+            <AlertTriangle className="w-5 h-5 shrink-0" />
+            <p className="text-sm font-medium">{error}</p>
+          </div>
+        )}
 
-        {/* 3 Tabs */}
-        <div className="flex" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-          {tabs.map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`flex-1 flex items-center justify-center gap-2 py-4 text-sm font-bold transition-all border-b-2 ${
-                activeTab === tab.id
-                  ? 'border-brand-400 text-brand-400'
-                  : 'border-transparent hover:text-brand-400'
-              }`}
-              style={activeTab !== tab.id ? { color: 'var(--text-muted)' } : {}}
+        {/* Main Document Card */}
+        <div className="relative rounded-3xl bg-white border border-[#D2DAE6] shadow-lg overflow-hidden">
+          {/* Top Document Accent Bar */}
+          <div className="flex items-center justify-between px-6 py-3 bg-[#F8F5EC] border-b border-[#E3E7EE] text-xs font-semibold text-[#58677C]">
+            <span className="inline-flex items-center gap-1.5">
+              <FileText className="w-3.5 h-3.5 text-[#2457E6]" />
+              Formal Grievance Draft
+            </span>
+            <span className="text-[#16805B]">Idempotent Retry Protected</span>
+          </div>
+
+          {/* Processing Overlay (Pencil Writing Animation while real API call runs) */}
+          {isProcessing && (
+            <div
+              className="absolute inset-0 z-20 bg-[#FFFCF5]/95 backdrop-blur-xs flex flex-col items-center justify-center p-8 text-center"
+              aria-live="assertive"
             >
-              {tab.icon} {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="p-8 flex flex-col items-center">
-
-          {/* Voice Tab */}
-          {activeTab === 'voice' && (
-            <VoiceRecorder onTextCaptured={submitComplaint} isProcessing={isProcessing} />
+              <svg viewBox="0 0 120 72" className="w-28 h-20 mb-4" aria-hidden="true">
+                <rect x="20" y="10" width="80" height="52" rx="8" fill="#FFFFFF" stroke="#102443" strokeWidth="2.5" />
+                <line x1="34" y1="26" x2="84" y2="26" stroke="#2457E6" strokeWidth="3" strokeLinecap="round" className="animate-pulse" />
+                <line x1="34" y1="38" x2="72" y2="38" stroke="#D2DAE6" strokeWidth="3" strokeLinecap="round" />
+                <line x1="34" y1="50" x2="60" y2="50" stroke="#D2DAE6" strokeWidth="3" strokeLinecap="round" />
+                <g transform="translate(76, 16) rotate(25)" className="animate-bounce">
+                  <rect x="-3" y="-14" width="6" height="16" rx="1.5" fill="#FFBC42" stroke="#102443" strokeWidth="1.5" />
+                  <polygon points="-3,2 3,2 0,8" fill="#102443" />
+                </g>
+              </svg>
+              <p className="text-base font-bold text-[#102443] font-[var(--font-heading)]">
+                {t('voice.processing')}
+              </p>
+              <p className="mt-1 text-xs text-[#58677C]">
+                Drafting record & assigning your department tracking ID…
+              </p>
+            </div>
           )}
 
-          {/* Type Tab */}
-          {activeTab === 'type' && (
-            <div className="w-full flex flex-col space-y-4">
-              <div>
-                <p className="text-sm font-bold mb-2" style={{ color: 'var(--text-primary)' }}>{t('voice.describe_problem')}</p>
-                <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>{t('voice.write_hint')}</p>
-                <div className="relative">
+          {/* Mode Tabs */}
+          <div className="flex border-b border-[#E3E7EE] bg-white">
+            {tabs.map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex-1 flex items-center justify-center gap-2 py-4 text-xs sm:text-sm font-bold border-b-2 transition-colors cursor-pointer ${
+                    active
+                      ? 'border-[#2457E6] text-[#2457E6] bg-[#EAF3FF]/35'
+                      : 'border-transparent text-[#58677C] hover:text-[#102443]'
+                  }`}
+                >
+                  {tab.icon} {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="p-6 sm:p-8 flex flex-col items-center">
+            {activeTab === 'voice' && (
+              <VoiceRecorder onTextCaptured={submitComplaint} isProcessing={isProcessing} />
+            )}
+
+            {activeTab === 'type' && (
+              <div className="w-full flex flex-col space-y-4">
+                <div>
+                  <p className="text-sm font-bold text-[#102443] mb-1">
+                    {t('voice.describe_problem')}
+                  </p>
+                  <p className="text-xs text-[#58677C] mb-3">{t('voice.write_hint')}</p>
                   <textarea
-                    className="w-full min-h-[120px] p-4 rounded-xl resize-none text-base leading-relaxed outline-none transition-all"
-                    style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }}
-                    onFocus={e => { e.target.style.borderColor = 'rgba(124,58,237,0.5)'; e.target.style.boxShadow = '0 0 0 3px rgba(124,58,237,0.15)'; }}
-                    onBlur={e => { e.target.style.borderColor = 'var(--border-default)'; e.target.style.boxShadow = 'none'; }}
+                    className="input-paper min-h-[130px] p-4 text-sm sm:text-base leading-relaxed resize-none"
                     placeholder={t('voice.type_placeholder')}
                     value={typedText}
                     onChange={(e) => setTypedText(e.target.value)}
                     disabled={isProcessing}
                     maxLength={1000}
                   />
-                  <span className="absolute bottom-3 right-3 text-xs" style={{ color: 'var(--text-muted)' }}>{typedText.length}/1000</span>
+                  <div className="text-right text-xs text-[#58677C] mt-1">{typedText.length}/1000</div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => submitComplaint(typedText)}
+                  disabled={isProcessing || !typedText.trim()}
+                  className="btn-primary w-full py-3.5 text-sm disabled:opacity-50"
+                >
+                  {t('voice.submit')}
+                </button>
               </div>
-              <button
-                onClick={() => submitComplaint(typedText)}
-                disabled={isProcessing || !typedText.trim()}
-                className="w-full py-3 btn-primary rounded-xl disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {isProcessing ? <><span className="animate-spin">⏳</span> {t('voice.processing')}</> : t('voice.submit')}
-              </button>
-            </div>
-          )}
+            )}
 
-          {/* Photo Tab */}
-          {activeTab === 'photo' && (
-            <div className="w-full flex flex-col space-y-4">
-              <div className="text-center mb-2">
-                <div className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-3" style={{ background: 'rgba(124, 58, 237, 0.1)', border: '1px solid rgba(124, 58, 237, 0.15)' }}>
-                  <Camera className="w-7 h-7 text-brand-400" />
+            {activeTab === 'photo' && (
+              <div className="w-full flex flex-col space-y-4">
+                <div className="text-center mb-1">
+                  <div className="w-12 h-12 rounded-2xl flex items-center justify-center mx-auto mb-2 bg-[#EAF3FF] border border-[#CFE2FF]">
+                    <Camera className="w-6 h-6 text-[#2457E6]" />
+                  </div>
+                  <p className="text-sm font-bold text-[#102443]">{t('voice.tab_photo_title')}</p>
+                  <p className="text-xs text-[#58677C] mt-1">{t('voice.tab_photo_subtitle')}</p>
                 </div>
-                <p className="text-sm font-bold" style={{ color: 'var(--text-primary)' }}>{t('voice.tab_photo_title')}</p>
-                <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{t('voice.tab_photo_subtitle')}</p>
-              </div>
 
-              <ImageUploader onChange={handlePhotoUpload} maxFiles={3} disabled={isProcessing} />
-
-              {photoLocationDetecting && (
-                <div className="rounded-xl p-3 text-sm font-medium text-center flex items-center justify-center gap-2" style={{ background: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(59, 130, 246, 0.15)', color: '#60a5fa' }}>
-                  <span className="animate-spin">🔍</span> {t('voice.loc_detecting')}
-                </div>
-              )}
-
-              {photoLocationResult && !photoLocationDetecting && (
-                <div className={`rounded-xl p-3 text-sm font-medium`} style={{
-                  background: photoLocationResult.found === false ? 'rgba(239,68,68,0.08)' : photoLocationResult.lat ? 'rgba(16,185,129,0.08)' : 'rgba(245,158,11,0.08)',
-                  border: `1px solid ${photoLocationResult.found === false ? 'rgba(239,68,68,0.15)' : photoLocationResult.lat ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.15)'}`,
-                  color: photoLocationResult.found === false ? '#fca5a5' : photoLocationResult.lat ? '#6ee7b7' : '#fcd34d'
-                }}>
-                  {photoLocationResult.found === false ? (
-                    t('voice.loc_fail')
-                  ) : (
-                    <>
-                      {photoLocationResult.lat ? '📍' : '🔍'} {photoLocationResult.lat ? `Lat: ${photoLocationResult.lat}, Lng: ${photoLocationResult.lng}` : photoLocationResult.address}
-                      {!photoLocationResult.lat && (
-                        <span className="block text-xs mt-1 opacity-75">
-                          AI guess ({photoLocationResult.confidence} confidence) — {t('voice.loc_gps_confirm')}
-                        </span>
-                      )}
-                    </>
-                  )}
-                </div>
-              )}
-
-              {images.length > 0 && !photoLocationDetecting && (
-                <div className="rounded-xl p-3 text-sm font-medium text-center" style={{ background: 'rgba(124, 58, 237, 0.08)', border: '1px solid rgba(124, 58, 237, 0.15)', color: '#a78bfa' }}>
-                  ✅ {images.length} {t('voice.photos_ready')}
-                </div>
-              )}
-
-              <button
-                onClick={() => submitComplaint(typedText)}
-                disabled={isProcessing || images.length === 0}
-                className="w-full py-3 btn-primary rounded-xl disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {isProcessing
-                  ? <><span className="animate-spin">⏳</span> {t('voice.processing')}</>
-                  : t('voice.submit')
-                }
-              </button>
-
-              <div className="w-full">
-                <p className="text-xs font-semibold mb-2" style={{ color: 'var(--text-muted)' }}>{t('voice.opt_detail_title')}</p>
-                <textarea
-                  className="w-full min-h-[80px] p-3 rounded-xl resize-none text-sm leading-relaxed outline-none transition-all"
-                  style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }}
-                  onFocus={e => { e.target.style.borderColor = 'rgba(124,58,237,0.5)'; e.target.style.boxShadow = '0 0 0 3px rgba(124,58,237,0.15)'; }}
-                  onBlur={e => { e.target.style.borderColor = 'var(--border-default)'; e.target.style.boxShadow = 'none'; }}
-                  placeholder={t('voice.opt_detail_hint')}
-                  value={typedText}
-                  onChange={(e) => setTypedText(e.target.value)}
-                  disabled={isProcessing}
-                  maxLength={500}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* Location + Extra photo (voice/type tabs ke liye) */}
-          {activeTab !== 'photo' && (
-            <div className="w-full mt-8 pt-6 flex flex-col space-y-4" style={{ borderTop: '1px solid var(--border-subtle)' }}>
-              <button
-                onClick={captureLocation}
-                disabled={isProcessing}
-                className="w-full flex items-center justify-center py-3 px-4 rounded-xl font-bold text-sm transition-all"
-                style={{
-                  background: location && (location.lat !== 0 || location.aiText) ? 'rgba(16, 185, 129, 0.08)' : 'rgba(239, 68, 68, 0.06)',
-                  color: location && (location.lat !== 0 || location.aiText) ? '#6ee7b7' : '#fca5a5',
-                  border: `1px solid ${location && (location.lat !== 0 || location.aiText) ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)'}`
-                }}
-              >
-                {isLocating ? <Navigation className="w-4 h-4 mr-2 animate-spin" /> : <MapPin className="w-4 h-4 mr-2" />}
-                {location && location.aiText
-                  ? `✓ ${location.aiText}`
-                  : location ? t('voice.location_added') : t('voice.add_location')}
-                {!location && <span className="ml-2 text-xs px-2 py-0.5 rounded-full" style={{ background: 'rgba(239,68,68,0.15)', color: '#fca5a5' }}>{t('voice.mandatory')}</span>}
-              </button>
-
-              {/* Manual Address Entry — Inline Cascading */}
-              {!location && (
-                <div className="w-full">
-                  <button
-                    onClick={() => setShowManualAddress(!showManualAddress)}
-                    className="w-full flex items-center justify-center py-2.5 px-4 rounded-xl font-bold text-sm transition-all gap-2"
-                    style={{ background: 'var(--glass-bg)', border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)' }}
-                  >
-                    <ChevronDown className={`w-4 h-4 transition-transform ${showManualAddress ? 'rotate-180' : ''}`} />
-                    {t('location.enter_manually')}
-                  </button>
-
-                  {showManualAddress && (
-                    <div className="mt-3 space-y-2.5 animate-fade-in">
-                      <select value={district} onChange={e => { setDistrict(e.target.value); setTehsil(''); setVillage(''); setColony(''); }} style={selectStyle}>
-                        <option value="">{t('location.select_district')}</option>
-                        {Object.keys(locationData).map(d => <option key={d} value={d}>{d}</option>)}
-                      </select>
-                      {district && (
-                        <select value={tehsil} onChange={e => { setTehsil(e.target.value); setVillage(''); setColony(''); }} style={selectStyle} className="animate-fade-in">
-                          <option value="">{t('location.select_tehsil')}</option>
-                          {Object.keys(locationData[district]).map(teh => <option key={teh} value={teh}>{teh}</option>)}
-                        </select>
-                      )}
-                      {tehsil && (
-                        <select value={village} onChange={e => setVillage(e.target.value)} style={selectStyle} className="animate-fade-in">
-                          <option value="">{t('location.select_village')}</option>
-                          {locationData[district][tehsil].map(v => <option key={v} value={v}>{v}</option>)}
-                        </select>
-                      )}
-                      {village && (
-                        <input type="text" value={colony} onChange={e => setColony(e.target.value)} placeholder={t('location.colony_placeholder')} className="input-dark animate-fade-in text-sm" />
-                      )}
-                      {village && (
-                        <button
-                          onClick={() => {
-                            const addrItems = [colony.trim(), village, tehsil, district, 'Haryana'].filter(Boolean);
-                            setLocation({ lat: 0, lng: 0, aiText: addrItems.join(', ') });
-                            setShowManualAddress(false);
-                            toast.success(t('location.manual_saved'));
-                          }}
-                          className="w-full py-2.5 font-bold rounded-xl transition-all animate-fade-in hover:scale-[1.01]"
-                          style={{ background: 'linear-gradient(135deg, #059669, #10b981)', color: 'white' }}
-                        >
-                          ✅ {t('location.confirm_location')}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="w-full">
-                <p className="text-xs font-bold uppercase tracking-wider mb-2 flex items-center" style={{ color: 'var(--text-muted)' }}>
-                  <Camera className="w-3 h-3 mr-1" /> {t('voice.photo_evidence')}
-                </p>
                 <ImageUploader onChange={handlePhotoUpload} maxFiles={3} disabled={isProcessing} />
-                
+
                 {photoLocationDetecting && (
-                  <div className="mt-3 rounded-xl p-2 text-xs font-medium flex items-center justify-center gap-2" style={{ background: 'rgba(59, 130, 246, 0.08)', border: '1px solid rgba(59, 130, 246, 0.15)', color: '#60a5fa' }}>
-                    <span className="animate-spin">🔍</span> {t('voice.loc_detecting')}
+                  <div className="rounded-xl p-3 text-xs font-semibold text-center bg-[#EAF3FF] border border-[#CFE2FF] text-[#2457E6]">
+                    {t('voice.loc_detecting')}
                   </div>
                 )}
-              </div>
-            </div>
-          )}
 
-          {/* Photo tab ke liye GPS location button + manual address */}
-          {activeTab === 'photo' && (
-            <div className="w-full mt-6 pt-6 space-y-3" style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                {photoLocationResult && !photoLocationDetecting && (
+                  <div
+                    className={`rounded-xl p-3 text-xs sm:text-sm font-medium border ${
+                      photoLocationResult.found === false
+                        ? 'bg-[#FDF2F2] border-[#F5C6C6] text-[#C63737]'
+                        : photoLocationResult.lat
+                        ? 'bg-[#DDF5E9] border-[#BCE8D1] text-[#16805B]'
+                        : 'bg-[#FFF6DF] border-[#F5DE9F] text-[#9A5B00]'
+                    }`}
+                  >
+                    {photoLocationResult.found === false ? (
+                      t('voice.loc_fail')
+                    ) : (
+                      <>
+                        {photoLocationResult.lat
+                          ? `GPS Found: ${photoLocationResult.lat}, ${photoLocationResult.lng}`
+                          : photoLocationResult.address}
+                        {!photoLocationResult.lat && (
+                          <span className="block text-xs mt-1 opacity-85">
+                            Detected clue ({photoLocationResult.confidence} confidence) — {t('voice.loc_gps_confirm')}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => submitComplaint(typedText)}
+                  disabled={isProcessing || images.length === 0}
+                  className="btn-primary w-full py-3.5 text-sm disabled:opacity-50"
+                >
+                  {t('voice.submit')}
+                </button>
+
+                <div>
+                  <p className="text-xs font-semibold text-[#58677C] mb-1.5">
+                    {t('voice.opt_detail_title')}
+                  </p>
+                  <textarea
+                    className="input-paper min-h-[80px] p-3 text-sm resize-none"
+                    placeholder={t('voice.opt_detail_hint')}
+                    value={typedText}
+                    onChange={(e) => setTypedText(e.target.value)}
+                    disabled={isProcessing}
+                    maxLength={500}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Shared Location Capture Section */}
+            <div className="w-full mt-7 pt-6 border-t border-[#E3E7EE] space-y-4">
               <button
+                type="button"
                 onClick={captureLocation}
                 disabled={isProcessing}
-                className="w-full flex items-center justify-center py-3 px-4 rounded-xl font-bold text-sm transition-all"
-                style={{
-                  background: location && (location.lat !== 0 || location.aiText) ? 'rgba(16, 185, 129, 0.08)' : 'rgba(239, 68, 68, 0.06)',
-                  color: location && (location.lat !== 0 || location.aiText) ? '#6ee7b7' : '#fca5a5',
-                  border: `1px solid ${location && (location.lat !== 0 || location.aiText) ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)'}`
-                }}
+                className={`w-full flex items-center justify-center py-3 px-4 rounded-xl font-semibold text-sm border transition cursor-pointer ${
+                  location && (location.lat !== 0 || location.aiText)
+                    ? 'bg-[#DDF5E9] border-[#BCE8D1] text-[#16805B]'
+                    : 'bg-[#FFF6DF] border-[#F5DE9F] text-[#9A5B00] hover:bg-[#FFEFCA]'
+                }`}
               >
-                {isLocating ? <Navigation className="w-4 h-4 mr-2 animate-spin" /> : <MapPin className="w-4 h-4 mr-2" />}
-                {location && location.lat !== 0
+                {isLocating ? (
+                  <Navigation className="w-4 h-4 mr-2 animate-spin" />
+                ) : (
+                  <MapPin className="w-4 h-4 mr-2" />
+                )}
+                {location && location.aiText
+                  ? `Selected: ${location.aiText}`
+                  : location
                   ? t('voice.location_added')
-                  : location && location.aiText
-                  ? `✓ ${location.aiText}`
-                  : t('voice.add_location')
-                }
-                {!location && <span className="ml-2 text-xs px-2 py-0.5 rounded-full" style={{ background: 'rgba(239,68,68,0.15)', color: '#fca5a5' }}>{t('voice.mandatory')}</span>}
+                  : t('voice.add_location')}
+                {!location && (
+                  <span className="ml-2 text-[11px] font-bold px-2 py-0.5 rounded-full bg-white/80 text-[#9A5B00]">
+                    {t('voice.mandatory')}
+                  </span>
+                )}
               </button>
 
-              {/* Inline manual address for photo tab */}
               {!location && (
-                <div className="w-full">
+                <div>
                   <button
-                    onClick={() => setShowManualAddress(!showManualAddress)}
-                    className="w-full flex items-center justify-center py-2.5 px-4 rounded-xl font-bold text-sm transition-all gap-2"
-                    style={{ background: 'var(--glass-bg)', border: '1px solid var(--border-subtle)', color: 'var(--text-secondary)' }}
+                    type="button"
+                    onClick={() => setShowManualAddress((v) => !v)}
+                    className="w-full flex items-center justify-center py-2.5 px-4 rounded-xl font-semibold text-xs sm:text-sm bg-[#F8F5EC] border border-[#E3E7EE] text-[#263449] hover:border-[#B8C4D6] transition gap-2 cursor-pointer"
                   >
                     <ChevronDown className={`w-4 h-4 transition-transform ${showManualAddress ? 'rotate-180' : ''}`} />
                     {t('location.enter_manually')}
                   </button>
+
                   {showManualAddress && (
-                    <div className="mt-3 space-y-2.5 animate-fade-in">
-                      <select value={district} onChange={e => { setDistrict(e.target.value); setTehsil(''); setVillage(''); setColony(''); }} style={selectStyle}>
-                        <option value="">{t('location.select_district')}</option>
-                        {Object.keys(locationData).map(d => <option key={d} value={d}>{d}</option>)}
-                      </select>
-                      {district && (
-                        <select value={tehsil} onChange={e => { setTehsil(e.target.value); setVillage(''); setColony(''); }} style={selectStyle} className="animate-fade-in">
-                          <option value="">{t('location.select_tehsil')}</option>
-                          {Object.keys(locationData[district]).map(teh => <option key={teh} value={teh}>{teh}</option>)}
-                        </select>
-                      )}
-                      {tehsil && (
-                        <select value={village} onChange={e => setVillage(e.target.value)} style={selectStyle} className="animate-fade-in">
-                          <option value="">{t('location.select_village')}</option>
-                          {locationData[district][tehsil].map(v => <option key={v} value={v}>{v}</option>)}
-                        </select>
-                      )}
-                      {village && (
-                        <input type="text" value={colony} onChange={e => setColony(e.target.value)} placeholder={t('location.colony_placeholder')} className="input-dark animate-fade-in text-sm" />
-                      )}
-                      {village && (
-                        <button
-                          onClick={() => {
-                            const addrItems = [colony.trim(), village, tehsil, district, 'Haryana'].filter(Boolean);
-                            setLocation({ lat: 0, lng: 0, aiText: addrItems.join(', ') });
-                            setShowManualAddress(false);
-                            toast.success(t('location.manual_saved'));
-                          }}
-                          className="w-full py-2.5 font-bold rounded-xl transition-all animate-fade-in hover:scale-[1.01]"
-                          style={{ background: 'linear-gradient(135deg, #059669, #10b981)', color: 'white' }}
-                        >
-                          ✅ {t('location.confirm_location')}
-                        </button>
-                      )}
+                    <ManualLocationSelector
+                      district={district}
+                      setDistrict={setDistrict}
+                      tehsil={tehsil}
+                      setTehsil={setTehsil}
+                      village={village}
+                      setVillage={setVillage}
+                      colony={colony}
+                      setColony={setColony}
+                      onConfirm={confirmManualLocation}
+                      t={t}
+                    />
+                  )}
+                </div>
+              )}
+
+              {activeTab !== 'photo' && (
+                <div className="pt-2">
+                  <ImageUploader onChange={handlePhotoUpload} maxFiles={3} disabled={isProcessing} />
+                  {photoLocationDetecting && (
+                    <div className="mt-3 rounded-xl p-2 text-xs font-medium text-center bg-[#EAF3FF] border border-[#CFE2FF] text-[#2457E6]">
+                      {t('voice.loc_detecting')}
                     </div>
                   )}
                 </div>
               )}
             </div>
-          )}
+          </div>
         </div>
-      </motion.div>
 
-      <div className="mt-8 text-center relative z-10">
-        <Link to="/track" className="flex items-center justify-center space-x-1 group text-sm font-medium transition hover:text-brand-400" style={{ color: 'var(--text-muted)' }}>
-          <span>{t('voice.already_filed')}</span>
-          <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-        </Link>
+        <div className="mt-8 text-center">
+          <Link
+            to="/track"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#58677C] hover:text-[#2457E6] group"
+          >
+            <span>{t('voice.already_filed')}</span>
+            <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+          </Link>
+        </div>
       </div>
-    </motion.div>
+    </div>
   );
 };
 

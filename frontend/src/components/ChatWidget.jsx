@@ -7,7 +7,7 @@ const ChatWidget = ({ trackingId }) => {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState([
-    { text: t('chat.welcome'), sender: 'bot' }
+    { text: t('chat.welcome'), sender: 'bot' },
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -23,17 +23,20 @@ const ChatWidget = ({ trackingId }) => {
 
     const userMsg = input.trim();
     setInput('');
-    setMessages(prev => [...prev, { text: userMsg, sender: 'user' }]);
+    setMessages((prev) => [...prev, { text: userMsg, sender: 'user' }]);
     setLoading(true);
 
     try {
       const res = await api.post('/chat', {
         trackingId,
-        question: userMsg
+        question: userMsg,
       });
-      setMessages(prev => [...prev, { text: res.data.response, sender: 'bot' }]);
-    } catch (error) {
-      setMessages(prev => [...prev, { text: t('chat.error'), sender: 'bot', isError: true }]);
+      setMessages((prev) => [...prev, { text: res.data.response, sender: 'bot' }]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        { text: t('chat.error'), sender: 'bot', isError: true },
+      ]);
     } finally {
       setLoading(false);
     }
@@ -43,70 +46,69 @@ const ChatWidget = ({ trackingId }) => {
     <>
       {!isOpen && (
         <button
+          type="button"
           onClick={() => setIsOpen(true)}
-          className="fixed bottom-6 right-6 w-14 h-14 rounded-full flex items-center justify-center text-white z-50 transition-all duration-300 hover:scale-110 animate-glow-pulse"
-          style={{ background: 'var(--gradient-primary)', boxShadow: '0 8px 32px rgba(124, 58, 237, 0.4)' }}
+          aria-label={t('chat.support_title')}
+          className="fixed bottom-6 right-6 w-14 h-14 rounded-full flex items-center justify-center bg-[#2457E6] hover:bg-[#1746C5] text-white z-40 shadow-lg transition-transform hover:scale-105 cursor-pointer"
         >
-          <MessageCircle className="w-7 h-7" />
+          <MessageCircle className="w-6 h-6" />
         </button>
       )}
 
       {isOpen && (
-        <div className="fixed bottom-6 right-6 w-[350px] h-[500px] rounded-3xl flex flex-col z-50 overflow-hidden animate-scale-in origin-bottom-right" style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-default)', boxShadow: 'var(--shadow-lg), var(--shadow-glow)' }}>
-          
+        <div className="fixed bottom-6 right-6 w-[340px] sm:w-[360px] h-[490px] rounded-3xl flex flex-col z-40 overflow-hidden bg-white border border-[#D2DAE6] shadow-lg">
           {/* Header */}
-          <div className="h-16 flex items-center justify-between px-4 text-white" style={{ background: 'var(--gradient-primary)' }}>
-            <div className="flex items-center space-x-2">
-              <div className="w-8 h-8 rounded-full flex items-center justify-center" style={{ background: 'rgba(255,255,255,0.2)' }}>
-                <Bot className="w-5 h-5" />
+          <div className="h-16 flex items-center justify-between px-4 bg-[#102443] text-white shrink-0">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-full flex items-center justify-center bg-[#2457E6]">
+                <Bot className="w-4 h-4 text-white" />
               </div>
               <div>
                 <h3 className="font-bold text-sm">{t('chat.support_title')}</h3>
-                <p className="text-xs" style={{ color: 'rgba(255,255,255,0.7)' }}>{t('chat.online')}</p>
+                <p className="text-[11px] text-[#B8C4D6]">{t('chat.online')}</p>
               </div>
             </div>
-            <button onClick={() => setIsOpen(false)} className="transition" style={{ color: 'rgba(255,255,255,0.7)' }} onMouseEnter={e => e.currentTarget.style.color = 'white'} onMouseLeave={e => e.currentTarget.style.color = 'rgba(255,255,255,0.7)'}>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              aria-label="Close assistant"
+              className="p-1.5 rounded-lg text-[#B8C4D6] hover:text-white cursor-pointer"
+            >
               <X className="w-5 h-5" />
             </button>
           </div>
 
           {/* Messages */}
-          <div className="flex-grow overflow-y-auto p-4 space-y-4" style={{ background: 'var(--bg-surface)' }}>
+          <div className="flex-grow overflow-y-auto p-4 space-y-3 bg-[#FFFCF5]">
             {messages.map((msg, idx) => (
-              <div key={idx} className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
+              <div
+                key={idx}
+                className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
+              >
                 {msg.sender === 'bot' && (
-                  <div className="w-6 h-6 rounded-full flex items-center justify-center mr-2 flex-shrink-0 mt-1" style={{ background: 'var(--glass-bg-strong)' }}>
-                    <Bot className="w-3 h-3" style={{ color: 'var(--text-muted)' }} />
+                  <div className="w-6 h-6 rounded-full flex items-center justify-center mr-2 shrink-0 mt-1 bg-[#EAF3FF] border border-[#CFE2FF]">
+                    <Bot className="w-3.5 h-3.5 text-[#2457E6]" />
                   </div>
                 )}
-                
-                <div className={`max-w-[75%] rounded-2xl p-3 text-sm flex flex-col ${
-                  msg.sender === 'user' 
-                    ? 'rounded-br-sm text-white' 
-                    : msg.isError 
-                      ? 'rounded-bl-sm'
-                      : 'rounded-bl-sm'
-                }`} style={
-                  msg.sender === 'user' 
-                    ? { background: 'var(--gradient-primary)', boxShadow: '0 2px 8px rgba(124,58,237,0.3)' }
-                    : msg.isError
-                      ? { background: 'rgba(239,68,68,0.1)', color: '#fca5a5', border: '1px solid rgba(239,68,68,0.15)' }
-                      : { background: 'var(--bg-surface-elevated)', color: 'var(--text-primary)', border: '1px solid var(--border-subtle)' }
-                }>
+
+                <div
+                  className={`max-w-[78%] rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed ${
+                    msg.sender === 'user'
+                      ? 'rounded-br-sm bg-[#2457E6] text-white'
+                      : msg.isError
+                      ? 'rounded-bl-sm bg-[#FDF2F2] text-[#C63737] border border-[#F5C6C6]'
+                      : 'rounded-bl-sm bg-white text-[#102443] border border-[#E3E7EE]'
+                  }`}
+                >
                   {msg.text}
                 </div>
               </div>
             ))}
-            
+
             {loading && (
               <div className="flex justify-start">
-                <div className="w-6 h-6 rounded-full flex items-center justify-center mr-2 flex-shrink-0 mt-1" style={{ background: 'var(--glass-bg-strong)' }}>
-                  <Bot className="w-3 h-3" style={{ color: 'var(--text-muted)' }} />
-                </div>
-                <div className="rounded-2xl rounded-bl-sm p-3 px-4 flex space-x-1.5 items-center" style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)' }}>
-                  <div className="w-1.5 h-1.5 bg-brand-400 rounded-full animate-bounce"></div>
-                  <div className="w-1.5 h-1.5 bg-brand-400 rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
-                  <div className="w-1.5 h-1.5 bg-brand-400 rounded-full animate-bounce" style={{ animationDelay: '0.4s' }}></div>
+                <div className="px-3.5 py-2 rounded-2xl bg-white border border-[#E3E7EE] text-xs text-[#58677C]">
+                  {t('chat.typing')}
                 </div>
               </div>
             )}
@@ -114,29 +116,27 @@ const ChatWidget = ({ trackingId }) => {
           </div>
 
           {/* Input */}
-          <div className="p-3" style={{ background: 'var(--bg-surface-elevated)', borderTop: '1px solid var(--border-subtle)' }}>
-            <form onSubmit={handleSend} className="flex items-center space-x-2">
-              <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder={t('chat.placeholder')}
-                className="flex-grow px-4 py-2.5 rounded-full text-sm outline-none transition-all"
-                style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }}
-                onFocus={e => { e.target.style.borderColor = 'rgba(124,58,237,0.5)'; e.target.style.boxShadow = '0 0 0 2px rgba(124,58,237,0.1)'; }}
-                onBlur={e => { e.target.style.borderColor = 'var(--border-default)'; e.target.style.boxShadow = 'none'; }}
-                disabled={loading}
-              />
-              <button
-                type="submit"
-                disabled={!input.trim() || loading}
-                className="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 disabled:opacity-50 transition-all duration-200 text-white hover:scale-105"
-                style={{ background: 'var(--gradient-primary)', boxShadow: '0 2px 8px rgba(124,58,237,0.3)' }}
-              >
-                <Send className="w-4 h-4 ml-0.5" />
-              </button>
-            </form>
-          </div>
+          <form
+            onSubmit={handleSend}
+            className="p-3 bg-white border-t border-[#E3E7EE] flex items-center gap-2 shrink-0"
+          >
+            <input
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder={t('chat.placeholder')}
+              disabled={loading}
+              className="input-paper flex-grow px-3.5 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={loading || !input.trim()}
+              aria-label="Send message"
+              className="w-10 h-10 rounded-xl bg-[#2457E6] hover:bg-[#1746C5] text-white flex items-center justify-center disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
         </div>
       )}
     </>

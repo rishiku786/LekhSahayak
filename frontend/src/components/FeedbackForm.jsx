@@ -16,19 +16,19 @@ const FeedbackForm = ({ trackingId, onSubmitted }) => {
     2: t('feedback.fair'),
     3: t('feedback.good'),
     4: t('feedback.very_good'),
-    5: t('feedback.excellent')
+    5: t('feedback.excellent'),
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (rating === 0) return toast.error(t('feedback.rating_required'));
-    
+
     setLoading(true);
     try {
       await api.put(`/complaint/${trackingId}/feedback`, { rating, comment });
       toast.success(t('feedback.success'));
       onSubmitted();
-    } catch (e) {
+    } catch {
       toast.error(t('feedback.fail'));
     } finally {
       setLoading(false);
@@ -36,47 +36,50 @@ const FeedbackForm = ({ trackingId, onSubmitted }) => {
   };
 
   return (
-    <div className="rounded-2xl p-6 mt-6" style={{ background: 'linear-gradient(135deg, rgba(124,58,237,0.06), rgba(6,182,212,0.04))', border: '1px solid rgba(124, 58, 237, 0.12)' }}>
-      <h3 className="text-lg font-bold mb-2" style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-heading)' }}>{t('feedback.title')}</h3>
-      <p className="text-sm mb-4" style={{ color: 'var(--text-secondary)' }}>{t('feedback.subtitle')}</p>
-      
+    <div className="rounded-3xl bg-[#F8F5EC] border border-[#D2DAE6] p-6 sm:p-7 mt-6">
+      <h3 className="text-lg font-bold text-[#102443] font-[var(--font-heading)] mb-1">
+        {t('feedback.title')}
+      </h3>
+      <p className="text-sm text-[#58677C] mb-5">{t('feedback.subtitle')}</p>
+
       <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="flex items-center space-x-2">
-          {[1, 2, 3, 4, 5].map((star) => (
-            <button
-              key={star}
-              type="button"
-              className="focus:outline-none transition-transform hover:scale-110 active:scale-95"
-              onMouseEnter={() => setHoverRating(star)}
-              onMouseLeave={() => setHoverRating(0)}
-              onClick={() => setRating(star)}
-            >
-              <Star 
-                className={`w-8 h-8 ${(hoverRating || rating) >= star ? 'fill-amber-400 text-amber-400 drop-shadow-sm' : ''}`}
-                style={(hoverRating || rating) >= star ? {} : { color: 'var(--text-muted)' }}
-              />
-            </button>
-          ))}
-          <span className="ml-3 text-sm font-bold" style={{ color: 'var(--text-muted)' }}>
+        <div className="flex items-center gap-2">
+          {[1, 2, 3, 4, 5].map((star) => {
+            const filled = (hoverRating || rating) >= star;
+            return (
+              <button
+                key={star}
+                type="button"
+                aria-label={`Rate ${star} stars`}
+                className="p-1 transition-transform hover:scale-110 active:scale-95 cursor-pointer"
+                onMouseEnter={() => setHoverRating(star)}
+                onMouseLeave={() => setHoverRating(0)}
+                onClick={() => setRating(star)}
+              >
+                <Star
+                  className={`w-7 h-7 ${
+                    filled ? 'fill-[#FFBC42] text-[#D99114]' : 'text-[#B8C4D6]'
+                  }`}
+                />
+              </button>
+            );
+          })}
+          <span className="ml-2 text-sm font-semibold text-[#102443]">
             {ratingLabels[hoverRating || rating] || ''}
           </span>
         </div>
-        
+
         <textarea
           value={comment}
           onChange={(e) => setComment(e.target.value)}
           placeholder={t('feedback.comment_placeholder')}
-          className="w-full h-24 p-3 rounded-xl text-sm resize-none outline-none transition-all"
-          style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-default)', color: 'var(--text-primary)' }}
-          onFocus={e => { e.target.style.borderColor = 'rgba(124,58,237,0.5)'; e.target.style.boxShadow = '0 0 0 3px rgba(124,58,237,0.15)'; }}
-          onBlur={e => { e.target.style.borderColor = 'var(--border-default)'; e.target.style.boxShadow = 'none'; }}
-        ></textarea>
-        
+          className="input-paper h-24 p-3.5 text-sm resize-none"
+        />
+
         <button
           type="submit"
           disabled={loading || rating === 0}
-          className="px-6 py-2.5 font-bold rounded-xl transition-all disabled:opacity-50 hover:scale-[1.02]"
-          style={{ background: 'var(--gradient-primary)', color: 'white', boxShadow: '0 4px 16px rgba(124,58,237,0.3)' }}
+          className="btn-primary px-6 py-2.5 text-sm disabled:opacity-50"
         >
           {loading ? t('feedback.submitting') : t('feedback.submit_btn')}
         </button>

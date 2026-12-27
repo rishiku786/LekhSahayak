@@ -1,16 +1,16 @@
 {
   "short_name": "LekhSahayak",
-  "name": "LekhSahayak - Civic Complaint System",
+  "name": "LekhSahayak — Civic Complaint Platform",
   "icons": [
     {
-      "src": "/vite.svg",
+      "src": "/favicon.svg?v=2",
       "type": "image/svg+xml",
       "sizes": "192x192 512x512"
     }
   ],
   "start_url": "/",
-  "background_color": "#ffffff",
+  "background_color": "#FFFCF5",
   "display": "standalone",
-  "theme_color": "#0ea5e9",
-  "description": "Report your civic issues simply by speaking in Hindi or English."
+  "theme_color": "#2457E6",
+  "description": "Speak or type your civic issue in your language and track its resolution transparently."
 }
