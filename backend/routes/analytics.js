@@ -1,20 +1,30 @@
 const express = require('express');
 const router = express.Router();
 const Complaint = require('../models/Complaint');
-const Department = require('../models/Department');
+const { authenticate, authorize } = require('../middleware/auth');
+const { resolveUserDepartmentName } = require('../policy/complaintPolicy');
+
+router.use(authenticate, authorize('department_head', 'super_admin'));
+
+const buildScopeFilter = async (user) => {
+  if (user.role === 'super_admin') return {};
+  const deptName = await resolveUserDepartmentName(user);
+  return { department: deptName || '__unassigned__' };
+};
 
 // Overview stats
 router.get('/overview', async (req, res) => {
   try {
-    const total = await Complaint.countDocuments();
-    const pending = await Complaint.countDocuments({ status: 'Pending' });
-    const inProgress = await Complaint.countDocuments({ status: 'In Progress' });
-    const resolved = await Complaint.countDocuments({ status: 'Resolved' });
-    const escalated = await Complaint.countDocuments({ status: 'Escalated' });
-    const critical = await Complaint.countDocuments({ priority: 'Critical' });
+    const scope = await buildScopeFilter(req.user);
+    const total = await Complaint.countDocuments(scope);
+    const pending = await Complaint.countDocuments({ ...scope, status: 'Pending' });
+    const inProgress = await Complaint.countDocuments({ ...scope, status: 'In Progress' });
+    const resolved = await Complaint.countDocuments({ ...scope, status: 'Resolved' });
+    const escalated = await Complaint.countDocuments({ ...scope, status: 'Escalated' });
+    const critical = await Complaint.countDocuments({ ...scope, priority: 'Critical' });
 
     // Avg resolution time
-    const resolvedComplaints = await Complaint.find({ status: 'Resolved' }).select('createdAt updatedAt');
+    const resolvedComplaints = await Complaint.find({ ...scope, status: 'Resolved' }).select('createdAt updatedAt');
     let avgResolutionHours = 0;
     if (resolvedComplaints.length > 0) {
       const totalHours = resolvedComplaints.reduce((sum, c) => {
@@ -25,6 +35,7 @@ router.get('/overview', async (req, res) => {
 
     // SLA breaches
     const slaBreaches = await Complaint.countDocuments({
+      ...scope,
       status: { $in: ['Pending', 'In Progress'] },
       slaDeadline: { $lt: new Date() },
     });
@@ -51,7 +62,10 @@ router.get('/overview', async (req, res) => {
 // Complaints by department
 router.get('/by-department', async (req, res) => {
   try {
-    const result = await Complaint.aggregate([
+    const scope = await buildScopeFilter(req.user);
+    const pipeline = [];
+    if (Object.keys(scope).length > 0) pipeline.push({ $match: scope });
+    pipeline.push(
       {
         $group: {
           _id: '$department',
@@ -64,8 +78,9 @@ router.get('/by-department', async (req, res) => {
           },
         },
       },
-      { $sort: { total: -1 } },
-    ]);
+      { $sort: { total: -1 } }
+    );
+    const result = await Complaint.aggregate(pipeline);
     res.json(result);
   } catch (error) {
     res.status(500).json({ error: 'Failed to fetch department analytics' });
@@ -75,14 +90,16 @@ router.get('/by-department', async (req, res) => {
 // Complaints by priority
 router.get('/by-priority', async (req, res) => {
   try {
-    const result = await Complaint.aggregate([
-      {
-        $group: {
-          _id: '$priority',
-          count: { $sum: 1 },
-        },
+    const scope = await buildScopeFilter(req.user);
+    const pipeline = [];
+    if (Object.keys(scope).length > 0) pipeline.push({ $match: scope });
+    pipeline.push({
+      $group: {
+        _id: '$priority',
+        count: { $sum: 1 },
       },
-    ]);
+    });
+    const result = await Complaint.aggregate(pipeline);
     res.json(result);
   } catch (error) {
     res.status(500).json({ error: 'Failed to fetch priority analytics' });
@@ -92,9 +109,10 @@ router.get('/by-priority', async (req, res) => {
 // Trends — daily complaint volume for last 30 days
 router.get('/trends', async (req, res) => {
   try {
+    const scope = await buildScopeFilter(req.user);
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const result = await Complaint.aggregate([
-      { $match: { createdAt: { $gte: thirtyDaysAgo } } },
+      { $match: { ...scope, createdAt: { $gte: thirtyDaysAgo } } },
       {
         $group: {
           _id: {
@@ -114,7 +132,9 @@ router.get('/trends', async (req, res) => {
 // Heatmap data — complaints with coordinates
 router.get('/heatmap', async (req, res) => {
   try {
+    const scope = await buildScopeFilter(req.user);
     const complaints = await Complaint.find({
+      ...scope,
       'coordinates.lat': { $ne: null },
       'coordinates.lng': { $ne: null },
     }).select('trackingId problemType priority status coordinates location createdAt');
@@ -128,7 +148,9 @@ router.get('/heatmap', async (req, res) => {
 // SLA breaches
 router.get('/sla-breaches', async (req, res) => {
   try {
+    const scope = await buildScopeFilter(req.user);
     const breached = await Complaint.find({
+      ...scope,
       status: { $in: ['Pending', 'In Progress'] },
       slaDeadline: { $lt: new Date() },
     })
@@ -144,14 +166,16 @@ router.get('/sla-breaches', async (req, res) => {
 // Status distribution
 router.get('/by-status', async (req, res) => {
   try {
-    const result = await Complaint.aggregate([
-      {
-        $group: {
-          _id: '$status',
-          count: { $sum: 1 },
-        },
+    const scope = await buildScopeFilter(req.user);
+    const pipeline = [];
+    if (Object.keys(scope).length > 0) pipeline.push({ $match: scope });
+    pipeline.push({
+      $group: {
+        _id: '$status',
+        count: { $sum: 1 },
       },
-    ]);
+    });
+    const result = await Complaint.aggregate(pipeline);
     res.json(result);
   } catch (error) {
     res.status(500).json({ error: 'Failed to fetch status analytics' });

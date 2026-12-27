@@ -118,6 +118,22 @@ const AdminDashboard = () => {
 
   const canViewAnalytics = user && ['super_admin', 'department_head'].includes(user.role);
 
+  const handleExportCsv = async () => {
+    try {
+      const response = await api.get('/reports/csv', { responseType: 'blob' });
+      const url = window.URL.createObjectURL(new Blob([response.data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', `complaints-export-${Date.now()}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      link.parentNode.removeChild(link);
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to export CSV:', err);
+    }
+  };
+
   return (
     <div className="w-full max-w-7xl mx-auto py-10 animate-fade-in px-4">
       <div className="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4">
@@ -133,14 +149,13 @@ const AdminDashboard = () => {
             <Link to="/admin/analytics" className="px-4 py-2.5 font-bold rounded-xl flex items-center transition-all duration-200 hover:scale-[1.02] text-sm" style={{ background: 'rgba(124, 58, 237, 0.1)', color: '#a78bfa', border: '1px solid rgba(124, 58, 237, 0.2)' }}>
               <PieChart className="w-4 h-4 mr-2" /> {t('admin.analytics')}
             </Link>
-            <a
-              href={`${import.meta.env.VITE_API_URL || 'http://localhost:5000'}/api/reports/csv`}
-              target="_blank"
-              rel="noreferrer"
-              className="px-4 py-2.5 font-bold rounded-xl flex items-center transition-all duration-200 hover:scale-[1.02] text-sm" style={{ background: 'rgba(16, 185, 129, 0.1)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.15)' }}
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="px-4 py-2.5 font-bold rounded-xl flex items-center transition-all duration-200 hover:scale-[1.02] text-sm cursor-pointer" style={{ background: 'rgba(16, 185, 129, 0.1)', color: '#34d399', border: '1px solid rgba(16, 185, 129, 0.15)' }}
             >
               <Download className="w-4 h-4 mr-2" /> {t('admin.export_csv')}
-            </a>
+            </button>
           </div>
         )}
       </div>

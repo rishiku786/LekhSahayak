@@ -1,11 +1,17 @@
 // Notification Service (Simulated/Mock implementation)
 // In a real production app, you would integrate Twilio for SMS and SendGrid/Nodemailer for Email
 
+const simulatedDelay = () => (
+  process.env.NODE_ENV === 'test'
+    ? Promise.resolve()
+    : new Promise(resolve => setTimeout(resolve, 500))
+);
+
 const sendSMS = async (phone, message) => {
   if (!phone) return false;
   
   // Simulate network delay
-  await new Promise(resolve => setTimeout(resolve, 500));
+  await simulatedDelay();
   
   console.log('\n=======================================');
   console.log(`📱 MOCK SMS sent to: ${phone}`);
@@ -18,7 +24,7 @@ const sendEmail = async (to, subject, body) => {
   if (!to) return false;
   
   // Simulate network delay
-  await new Promise(resolve => setTimeout(resolve, 500));
+  await simulatedDelay();
   
   console.log('\n=======================================');
   console.log(`✉️  MOCK EMAIL sent to: ${to}`);

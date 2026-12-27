@@ -3,7 +3,9 @@ const router = express.Router();
 const Department = require('../models/Department');
 const Complaint = require('../models/Complaint');
 const User = require('../models/User');
+const AuditLog = require('../models/AuditLog');
 const { authenticate, authorize } = require('../middleware/auth');
+const { resolveUserDepartmentName } = require('../policy/complaintPolicy');
 
 // Get all departments
 router.get('/', async (req, res) => {
@@ -40,10 +42,23 @@ router.get('/:slug/complaints', authenticate, authorize('officer', 'department_h
       return res.status(404).json({ error: 'Department not found' });
     }
 
+    if (req.user.role !== 'super_admin') {
+      const resolvedDept = await resolveUserDepartmentName(req.user);
+      if (!resolvedDept || resolvedDept !== dept.name) {
+        return res.status(403).json({ error: 'Not authorized to view complaints of another department.' });
+      }
+    }
+
     const { status, priority, page = 1, limit = 20 } = req.query;
     const query = { department: dept.name };
     if (status && status !== 'All') query.status = status;
     if (priority && priority !== 'All') query.priority = priority;
+    if (req.user.role === 'officer') {
+      query.$or = [
+        { assignedOfficer: req.user._id },
+        { assignedOfficer: null },
+      ];
+    }
 
     const complaints = await Complaint.find(query)
       .sort({ createdAt: -1 })
@@ -119,23 +134,76 @@ router.get('/:slug/stats', async (req, res) => {
 router.put('/:slug/assign', authenticate, authorize('department_head', 'super_admin'), async (req, res) => {
   try {
     const { complaintId, officerId } = req.body;
+    const dept = await Department.findOne({ slug: req.params.slug });
+    if (!dept) {
+      return res.status(404).json({ error: 'Department not found' });
+    }
+
+    if (req.user.role !== 'super_admin') {
+      const resolvedDept = await resolveUserDepartmentName(req.user);
+      if (!resolvedDept || resolvedDept !== dept.name) {
+        return res.status(403).json({ error: 'Not authorized to assign officers for another department.' });
+      }
+    }
 
     const complaint = await Complaint.findById(complaintId);
     if (!complaint) {
       return res.status(404).json({ error: 'Complaint not found' });
     }
 
-    complaint.assignedOfficer = officerId;
-    complaint.timeline.push({
-      status: complaint.status,
-      note: `Assigned to officer`,
-      actor: req.user.name,
+    if (complaint.department !== dept.name) {
+      return res.status(403).json({ error: 'Complaint does not belong to this department.' });
+    }
+
+    if (['Resolved', 'Closed'].includes(complaint.status)) {
+      return res.status(409).json({ error: `Cannot assign officer to '${complaint.status}' complaint.` });
+    }
+
+    const officer = await User.findById(officerId);
+    if (!officer || !['officer', 'department_head'].includes(officer.role)) {
+      return res.status(400).json({ error: 'Valid department officer is required.' });
+    }
+
+    const officerDept = await resolveUserDepartmentName(officer);
+    if (officerDept !== dept.name) {
+      return res.status(403).json({ error: 'Officer does not belong to this department.' });
+    }
+
+    const updated = await Complaint.findOneAndUpdate(
+      {
+        _id: complaint._id,
+        status: { $nin: ['Resolved', 'Closed'] },
+        __v: complaint.__v,
+      },
+      {
+        $set: { assignedOfficer: officer._id },
+        $push: {
+          timeline: {
+            status: complaint.status,
+            note: `Assigned to officer ${officer.name}`,
+            actor: req.user.name,
+          },
+        },
+        $inc: { __v: 1 },
+      },
+      { returnDocument: 'after' }
+    ).populate('assignedOfficer', 'name email');
+
+    if (!updated) {
+      return res.status(409).json({ error: 'Complaint was updated concurrently. Please refresh and retry.' });
+    }
+
+    await AuditLog.create({
+      action: 'officer_assigned',
+      actor: req.user._id,
+      actorName: req.user.name,
+      targetType: 'complaint',
+      targetId: updated.trackingId,
+      details: `Assigned to ${officer.name}`,
+      ipAddress: req.ip,
     });
-    await complaint.save();
 
-    await complaint.populate('assignedOfficer', 'name email');
-
-    res.json(complaint);
+    res.json(updated);
   } catch (error) {
     res.status(500).json({ error: 'Failed to assign officer' });
   }

@@ -14,6 +14,15 @@ const AdminNoteSchema = new mongoose.Schema({
   timestamp: { type: Date, default: Date.now },
 });
 
+const NotificationIntentSchema = new mongoose.Schema({
+  key: { type: String, required: true },
+  type: { type: String, enum: ['sla_breach', 'status_update'], required: true },
+  status: { type: String, enum: ['pending', 'sent', 'failed'], default: 'pending' },
+  attempts: { type: Number, default: 0 },
+  lastError: { type: String, default: null },
+  sentAt: { type: Date, default: null },
+}, { _id: false });
+
 const ComplaintSchema = new mongoose.Schema({
   trackingId: {
     type: String,
@@ -115,6 +124,14 @@ const ComplaintSchema = new mongoose.Schema({
     type: Date,
     default: null,
   },
+  escalationKeys: {
+    type: [String],
+    default: [],
+  },
+  notificationIntents: {
+    type: [NotificationIntentSchema],
+    default: [],
+  },
 }, { timestamps: true });
 
 // Auto-set SLA deadline and initial timeline on creation
@@ -134,5 +151,11 @@ ComplaintSchema.pre('save', async function () {
     });
   }
 });
+
+// Compound indexes for department queues, officer assignments, and SLA scheduler
+ComplaintSchema.index({ department: 1, status: 1, createdAt: -1, _id: -1 });
+ComplaintSchema.index({ department: 1, createdAt: -1, _id: -1 });
+ComplaintSchema.index({ assignedOfficer: 1, department: 1, createdAt: -1, _id: -1 });
+ComplaintSchema.index({ status: 1, slaDeadline: 1 });
 
 module.exports = mongoose.model('Complaint', ComplaintSchema);

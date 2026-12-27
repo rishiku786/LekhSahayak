@@ -5,13 +5,19 @@ const PDFDocument = require('pdfkit');
 const { Parser } = require('json2csv');
 const { authenticate, authorize } = require('../middleware/auth');
 const AuditLog = require('../models/AuditLog');
+const { resolveUserDepartmentName, canAccessComplaint } = require('../policy/complaintPolicy');
 
-// Generate PDF for a single complaint (auth required)
+// Generate PDF for a single complaint (auth + ownership/department required)
 router.get('/pdf/:trackingId', authenticate, async (req, res) => {
   try {
     const complaint = await Complaint.findOne({ trackingId: req.params.trackingId });
     if (!complaint) {
       return res.status(404).json({ error: 'Complaint not found' });
+    }
+
+    const resolvedDept = await resolveUserDepartmentName(req.user);
+    if (!canAccessComplaint(req.user, complaint, resolvedDept, 'pdf')) {
+      return res.status(403).json({ error: 'Not authorized to export this complaint.' });
     }
 
     const doc = new PDFDocument({ margin: 50 });
@@ -100,9 +106,12 @@ router.get('/pdf/:trackingId', authenticate, async (req, res) => {
     // Audit
     await AuditLog.create({
       action: 'export_generated',
+      actor: req.user._id,
+      actorName: req.user.name,
       targetType: 'complaint',
       targetId: complaint.trackingId,
       details: `PDF report generated for ${complaint.trackingId}`,
+      ipAddress: req.ip,
     });
 
   } catch (error) {
@@ -111,12 +120,29 @@ router.get('/pdf/:trackingId', authenticate, async (req, res) => {
   }
 });
 
-// Export all complaints as CSV
+// Export complaints as CSV (scoped to caller's department/ownership unless super_admin)
 router.get('/csv', authenticate, authorize('officer', 'department_head', 'super_admin'), async (req, res) => {
   try {
     const { department, status, priority } = req.query;
     const query = {};
-    if (department) query.department = department;
+    if (req.user.role === 'super_admin') {
+      if (department) query.department = department;
+    } else {
+      const resolvedDept = await resolveUserDepartmentName(req.user);
+      if (!resolvedDept) {
+        return res.status(403).json({ error: 'No department assigned to account.' });
+      }
+      if (department && department !== resolvedDept) {
+        return res.status(403).json({ error: 'Not authorized to export another department.' });
+      }
+      query.department = resolvedDept;
+      if (req.user.role === 'officer') {
+        query.$or = [
+          { assignedOfficer: req.user._id },
+          { assignedOfficer: null },
+        ];
+      }
+    }
     if (status) query.status = status;
     if (priority) query.priority = priority;
 
@@ -150,22 +176,29 @@ router.get('/csv', authenticate, authorize('officer', 'department_head', 'super_
   }
 });
 
-// Monthly summary
-router.get('/summary', async (req, res) => {
+// Monthly summary (department_head / super_admin)
+router.get('/summary', authenticate, authorize('department_head', 'super_admin'), async (req, res) => {
   try {
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const total = await Complaint.countDocuments({ createdAt: { $gte: thirtyDaysAgo } });
+    const scope = {};
+    if (req.user.role !== 'super_admin') {
+      const resolvedDept = await resolveUserDepartmentName(req.user);
+      scope.department = resolvedDept || '__unassigned__';
+    }
+    const total = await Complaint.countDocuments({ ...scope, createdAt: { $gte: thirtyDaysAgo } });
     const resolved = await Complaint.countDocuments({
+      ...scope,
       createdAt: { $gte: thirtyDaysAgo },
       status: 'Resolved',
     });
     const critical = await Complaint.countDocuments({
+      ...scope,
       createdAt: { $gte: thirtyDaysAgo },
       priority: 'Critical',
     });
 
     const topDepartments = await Complaint.aggregate([
-      { $match: { createdAt: { $gte: thirtyDaysAgo } } },
+      { $match: { ...scope, createdAt: { $gte: thirtyDaysAgo } } },
       { $group: { _id: '$department', count: { $sum: 1 } } },
       { $sort: { count: -1 } },
       { $limit: 5 },

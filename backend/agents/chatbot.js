@@ -2,9 +2,11 @@ require('dotenv').config();
 const OpenAI = require('openai');
 const Complaint = require('../models/Complaint');
 
+const isMockProviderMode = () => process.env.MOCK_AI_PROVIDERS === 'true';
+
 const openrouter = new OpenAI({
   baseURL: 'https://openrouter.ai/api/v1',
-  apiKey: process.env.OPENROUTER_API_KEY,
+  apiKey: process.env.OPENROUTER_API_KEY || (isMockProviderMode() ? 'mock-local-key' : undefined),
 });
 
 async function askAI(prompt) {
@@ -23,6 +25,18 @@ async function askAI(prompt) {
 }
 
 async function discussWithChatbot(trackingId, question) {
+  if (isMockProviderMode()) {
+    if (trackingId) {
+      const complaint = await Complaint.findOne({ trackingId })
+        .select('trackingId department status priority slaDeadline');
+      if (!complaint) {
+        return `Tracking ID ${trackingId} system mein nahi mila. Kripya sahi ID check karein.`;
+      }
+      return `Aapki complaint ${complaint.trackingId} (${complaint.department}) abhi '${complaint.status}' status mein hai (Priority: ${complaint.priority}).`;
+    }
+    return `Namaste! Main LekhSahayak demo assistant hoon. Aapka sawal mila: "${question}".`;
+  }
+
   let context = "User wants to file a complaint or ask a question.";
   
   if (trackingId) {

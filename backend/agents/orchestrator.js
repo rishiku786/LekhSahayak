@@ -1,17 +1,47 @@
 require('dotenv').config();
 const OpenAI = require('openai');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
+const isMockProviderMode = () => process.env.MOCK_AI_PROVIDERS === 'true';
+
 const openrouter = new OpenAI({
   baseURL: 'https://openrouter.ai/api/v1',
-  apiKey: process.env.OPENROUTER_API_KEY,
+  apiKey: process.env.OPENROUTER_API_KEY || (isMockProviderMode() ? 'mock-local-key' : undefined),
 });
 
 const AI_MODEL = 'google/gemini-2.5-flash';
 const VISION_MODEL = 'google/gemini-2.5-flash';
 
+const getAiTimeoutMs = () => Number(process.env.AI_TIMEOUT_MS) || 15000;
+const getGeocodeTimeoutMs = () => Number(process.env.GEOCODE_TIMEOUT_MS) || 5000;
+
+const createProviderError = (label, cause) => {
+  const err = new Error(`${label}: ${cause?.message || 'Provider unavailable'}`);
+  err.isProviderError = true;
+  err.cause = cause;
+  return err;
+};
+
+async function withTimeout(promise, timeoutMs, label) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          reject(createProviderError(label, new Error(`Timed out after ${timeoutMs}ms`)));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function askAI(prompt, jsonMode = false) {
+  const timeoutMs = getAiTimeoutMs();
   const params = {
     messages: [{ role: 'user', content: prompt }],
     model: AI_MODEL,
@@ -19,8 +49,17 @@ async function askAI(prompt, jsonMode = false) {
     max_tokens: 1000,
   };
   if (jsonMode) params.response_format = { type: 'json_object' };
-  const completion = await openrouter.chat.completions.create(params);
-  return completion.choices[0].message.content;
+  try {
+    const completion = await withTimeout(
+      openrouter.chat.completions.create(params, { timeout: timeoutMs }),
+      timeoutMs,
+      'AI provider error'
+    );
+    return completion.choices[0].message.content;
+  } catch (err) {
+    if (err.isProviderError) throw err;
+    throw createProviderError('AI provider error', err);
+  }
 }
 
 /**
@@ -33,19 +72,21 @@ async function analyzeImageForComplaint(imagePath) {
     const ext = path.extname(imagePath).toLowerCase().replace('.', '');
     const mimeType = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
 
-    const completion = await openrouter.chat.completions.create({
-      model: VISION_MODEL,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'image_url',
-              image_url: { url: `data:${mimeType};base64,${base64Image}` }
-            },
-            {
-              type: 'text',
-              text: `You are an AI assistant for a civic complaint portal in India.
+    const timeoutMs = getAiTimeoutMs();
+    const completion = await withTimeout(
+      openrouter.chat.completions.create({
+        model: VISION_MODEL,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'image_url',
+                image_url: { url: `data:${mimeType};base64,${base64Image}` }
+              },
+              {
+                type: 'text',
+                text: `You are an AI assistant for a civic complaint portal in India.
 Analyze this image and identify if it shows a civic/infrastructure problem.
 Respond with ONLY valid JSON:
 {
@@ -56,18 +97,22 @@ Respond with ONLY valid JSON:
   "location_hint": "any location visible in image or null"
 }
 If no civic issue is visible, set hasCivicIssue to false.`
-            }
-          ]
-        }
-      ],
-      temperature: 0.3,
-      max_tokens: 800,
-      response_format: { type: 'json_object' }
-    });
+              }
+            ]
+          }
+        ],
+        temperature: 0.3,
+        max_tokens: 800,
+        response_format: { type: 'json_object' }
+      }, { timeout: timeoutMs }),
+      timeoutMs,
+      'Image analysis provider error'
+    );
 
     return JSON.parse(completion.choices[0].message.content);
   } catch (error) {
     console.error('[Image Analysis Error]:', error.message);
+    if (error.isProviderError) throw error;
     return null;
   }
 }
@@ -76,9 +121,16 @@ If no civic issue is visible, set hasCivicIssue to false.`
  * Reverse geocoding - coordinates se address
  */
 async function reverseGeocode(lat, lng) {
+  const numLat = Number(lat);
+  const numLng = Number(lng);
+  const coordFallback = Number.isFinite(numLat) && Number.isFinite(numLng)
+    ? `Lat: ${numLat.toFixed(5)}, Lng: ${numLng.toFixed(5)}`
+    : `${lat}, ${lng}`;
+
   try {
     const https = require('https');
-    return new Promise((resolve) => {
+    const timeoutMs = getGeocodeTimeoutMs();
+    return await new Promise((resolve) => {
       const url = `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&zoom=16&addressdetails=1`;
 
       const options = {
@@ -86,13 +138,15 @@ async function reverseGeocode(lat, lng) {
           'User-Agent': 'LekhSahayak/1.0 (civic-complaint-portal)',
           'Accept': 'application/json',
           'Accept-Language': 'en-US,en;q=0.9'
-        }
+        },
+        timeout: timeoutMs,
       };
 
-      https.get(url, options, (res) => {
+      const request = https.get(url, options, (res) => {
         if (res.statusCode !== 200) {
           console.error(`[Reverse Geocode] Failed with status: ${res.statusCode}`);
-          return resolve(`${lat}, ${lng}`);
+          res.resume();
+          return resolve(coordFallback);
         }
 
         let data = '';
@@ -109,15 +163,25 @@ async function reverseGeocode(lat, lng) {
               addr.state,
             ].filter(Boolean);
 
-            const numLat = Number(lat);
-            const numLng = Number(lng);
-            const addressString = parts.length > 0 ? parts.join(', ') : json.display_name || 'Unknown Address';
-            resolve(`${addressString} (Lat: ${numLat.toFixed(5)}, Lng: ${numLng.toFixed(5)})`);
-          } catch { resolve(`Unknown Address (Lat: ${Number(lat).toFixed(5)}, Lng: ${Number(lng).toFixed(5)})`); }
+            const addressString = parts.length > 0 ? parts.join(', ') : json.display_name || '';
+            resolve(addressString ? `${addressString} (${coordFallback})` : coordFallback);
+          } catch {
+            resolve(coordFallback);
+          }
         });
-      }).on('error', () => resolve(`Error fetching address (Lat: ${Number(lat).toFixed(5)}, Lng: ${Number(lng).toFixed(5)})`));
+      });
+
+      request.setTimeout(timeoutMs, () => {
+        console.error(`[Reverse Geocode] Timed out after ${timeoutMs}ms`);
+        request.destroy();
+        resolve(coordFallback);
+      });
+
+      request.on('error', () => resolve(coordFallback));
     });
-  } catch { return `Lat: ${lat}, Lng: ${lng}`; }
+  } catch {
+    return coordFallback;
+  }
 }
 
 /**
@@ -143,6 +207,9 @@ async function detectLocationFromPhoto(imagePath) {
     console.log('[Photo Location] No EXIF GPS — trying AI visual detection...');
 
     // Step 2: AI se photo dekh ke location guess karo
+    if (isMockProviderMode()) {
+      return null;
+    }
     const fs = require('fs');
     const path = require('path');
     const imageBuffer = fs.readFileSync(imagePath);
@@ -150,18 +217,20 @@ async function detectLocationFromPhoto(imagePath) {
     const ext = path.extname(imagePath).toLowerCase().replace('.', '');
     const mimeType = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
 
-    const completion = await openrouter.chat.completions.create({
-      model: VISION_MODEL,
-      messages: [{
-        role: 'user',
-        content: [
-          {
-            type: 'image_url',
-            image_url: { url: `data:${mimeType};base64,${base64Image}` }
-          },
-          {
-            type: 'text',
-            text: `Look at this image carefully. Can you identify any location clues?
+    const timeoutMs = getAiTimeoutMs();
+    const completion = await withTimeout(
+      openrouter.chat.completions.create({
+        model: VISION_MODEL,
+        messages: [{
+          role: 'user',
+          content: [
+            {
+              type: 'image_url',
+              image_url: { url: `data:${mimeType};base64,${base64Image}` }
+            },
+            {
+              type: 'text',
+              text: `Look at this image carefully. Can you identify any location clues?
 Look for: street signs, shop names, landmarks, building names, license plates, banners, hoardings, locality names visible in the image.
 This is from India.
 
@@ -172,13 +241,16 @@ Respond with ONLY valid JSON:
   "confidence": "high/medium/low",
   "clues": "what you saw that helped identify location"
 }`
-          }
-        ]
-      }],
-      temperature: 0.2,
-      max_tokens: 500,
-      response_format: { type: 'json_object' }
-    });
+            }
+          ]
+        }],
+        temperature: 0.2,
+        max_tokens: 500,
+        response_format: { type: 'json_object' }
+      }, { timeout: timeoutMs }),
+      timeoutMs,
+      'Photo location provider error'
+    );
 
     const result = JSON.parse(completion.choices[0].message.content);
 
@@ -236,26 +308,131 @@ Respond with ONLY valid JSON:
   return JSON.parse(raw);
 }
 
+function runMockComplaintPipeline(rawInput, lat, lng, imagePaths, locationText, citizenMeta) {
+  let effectiveInput = (rawInput || '').trim();
+  if (!effectiveInput && Array.isArray(imagePaths) && imagePaths.length > 0) {
+    effectiveInput = 'Civic infrastructure issue reported with photo evidence';
+  }
+  if (!effectiveInput) {
+    const err = new Error('Kripya apni samasya batayein ya photo upload karein');
+    err.isValidationError = true;
+    err.category = 'empty';
+    throw err;
+  }
+
+  const lower = effectiveInput.toLowerCase();
+  if (effectiveInput.split(/\s+/).length < 3 || /\b(spam|gibberish|abuse)\b/i.test(lower)) {
+    const err = new Error('Please provide a valid civic complaint with at least a short description.');
+    err.isValidationError = true;
+    err.category = 'spam';
+    throw err;
+  }
+
+  const hasCoords = lat !== null && lat !== undefined && lng !== null && lng !== undefined && String(lat) !== '' && String(lng) !== '';
+  let resolvedLocation = locationText ? String(locationText).trim() : '';
+  if (!resolvedLocation && hasCoords) {
+    const numLat = Number(lat);
+    const numLng = Number(lng);
+    resolvedLocation = Number.isFinite(numLat) && Number.isFinite(numLng)
+      ? `Lat: ${numLat.toFixed(5)}, Lng: ${numLng.toFixed(5)}`
+      : `${lat}, ${lng}`;
+  }
+  if (!resolvedLocation) {
+    const hasLocalityHint = /\b(sector|colony|ward|road|street|gali|gaon|village|market|chowk|nagar)\b/i.test(lower);
+    if (!hasLocalityHint) {
+      const err = new Error('Kripya exact gaon, colony ya sadak ka naam likhein ya GPS location dein.');
+      err.isValidationError = true;
+      err.category = 'incomplete_address';
+      throw err;
+    }
+    resolvedLocation = effectiveInput;
+  }
+
+  let problemType = 'Other';
+  let department = 'Municipal Corporation';
+  if (/water|pipe|leak|tap|supply/i.test(lower)) {
+    problemType = 'Water';
+    department = 'Water Supply Board';
+  } else if (/road|pothole|sadak|highway|bridge/i.test(lower)) {
+    problemType = 'Road';
+    department = 'Public Works Department (PWD)';
+  } else if (/electric|power|wire|transformer|pole/i.test(lower)) {
+    problemType = 'Electricity';
+    department = 'Electricity Board';
+  } else if (/garbage|trash|waste|kachra|drain|sewer|sanitation/i.test(lower)) {
+    problemType = /drain|sewer/i.test(lower) ? 'Drainage' : 'Garbage';
+    department = 'Sanitation Department';
+  } else if (/streetlight|light/i.test(lower)) {
+    problemType = 'Streetlight';
+    department = 'Electricity Board';
+  } else if (/traffic|signal/i.test(lower)) {
+    problemType = 'Other';
+    department = 'Traffic Police';
+  }
+
+  const isUrgent = /urgent|danger|shock|flood|broken|critical|emergency/i.test(lower);
+  const priority = isUrgent ? 'High' : 'Medium';
+  const priorityScore = isUrgent ? 78 : 52;
+  const citizenLabel = citizenMeta ? `${citizenMeta.name}` : 'Citizen / Resident';
+  const formalText = [
+    `Date: ${new Date().toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' })}`,
+    `To, The Concerned Authority, ${department}`,
+    `Subject: ${problemType} civic issue reported at ${resolvedLocation}`,
+    'Respected Sir/Madam,',
+    `This is to bring to your attention the following civic issue: ${effectiveInput}. Location: ${resolvedLocation}. Kindly inspect and resolve at the earliest.`,
+    'Yours faithfully,',
+    citizenLabel,
+  ].join('\n');
+
+  const trackingId = 'SS-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+  return {
+    trackingId,
+    rawInput: effectiveInput,
+    formalText,
+    formalTextTranslations: {
+      hi: `[Mock Hindi] ${department}: ${effectiveInput} (${resolvedLocation})`,
+    },
+    problemType,
+    priority,
+    priorityScore,
+    location: resolvedLocation,
+    department,
+    status: 'Pending',
+    language: 'English',
+    sentiment: { score: -0.2, label: 'Neutral' },
+    isDuplicate: false,
+    hasImageAnalysis: Array.isArray(imagePaths) && imagePaths.length > 0,
+  };
+}
+
 /**
  * Main pipeline
  */
 async function processComplaint(rawInput, lat = null, lng = null, imagePaths = [], locationText = null, citizenMeta = null) {
+  if (isMockProviderMode()) {
+    return runMockComplaintPipeline(rawInput, lat, lng, imagePaths, locationText, citizenMeta);
+  }
   try {
 
-    // ──────── Image Analysis (if images provided and no text) ────────
+    // ──────── Image Analysis (if images provided) ────────
     let imageAnalysis = null;
     if (imagePaths && imagePaths.length > 0) {
       console.log('[Image Agent] Analyzing uploaded images...');
-      // Pehli image analyze karo
-      imageAnalysis = await analyzeImageForComplaint(imagePaths[0]);
+      try {
+        imageAnalysis = await analyzeImageForComplaint(imagePaths[0]);
+      } catch (imgErr) {
+        // If text is missing, we cannot proceed without image description — fail explicitly
+        if (!rawInput || rawInput.trim() === '') {
+          throw imgErr;
+        }
+        console.warn('[Image Agent] Provider unavailable; continuing with citizen text only.');
+      }
       if (imageAnalysis && imageAnalysis.hasCivicIssue) {
         console.log(`[Image Agent] Civic issue detected: ${imageAnalysis.problemType}`);
-        // Agar user ne text nahi diya toh image description use karo
         if (!rawInput || rawInput.trim() === '') {
           rawInput = imageAnalysis.description;
           console.log('[Image Agent] Using image description as complaint text');
         } else {
-          // User ka text + image info dono combine karo
           rawInput = `${rawInput}. Additional context from photo: ${imageAnalysis.description}`;
         }
       }
@@ -460,10 +637,10 @@ Respond with ONLY valid JSON: { "department_name": "..." }`;
     };
 
   } catch (error) {
-    if (error.isValidationError) throw error;
+    if (error.isValidationError || error.isProviderError) throw error;
     console.error('Orchestrator Error:', error);
     throw error;
   }
 }
 
-module.exports = { processComplaint, analyzeImageForComplaint, detectLocationFromPhoto };
+module.exports = { processComplaint, analyzeImageForComplaint, detectLocationFromPhoto, reverseGeocode };

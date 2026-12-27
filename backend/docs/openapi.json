@@ -1,0 +1,316 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "LekhSahayak Civic Complaint API",
+    "version": "1.1.0",
+    "description": "AI-assisted civic complaint submission, idempotent retry handling, department-scoped staff workflow, SLA escalation, and citizen feedback API."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:5000/api",
+      "description": "Local development server"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": { "type": "string", "example": "Not authorized to update complaints outside your department or assignment." }
+        }
+      },
+      "ComplaintSubmitResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean", "example": true },
+          "message": { "type": "string", "example": "Complaint submitted successfully" },
+          "trackingId": { "type": "string", "example": "SS-A1B2C3" },
+          "isDuplicate": { "type": "boolean", "example": false }
+        }
+      },
+      "TimelineEvent": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "enum": ["Pending", "In Progress", "Resolved", "Escalated", "Closed"] },
+          "note": { "type": "string" },
+          "actor": { "type": "string" },
+          "timestamp": { "type": "string", "format": "date-time" }
+        }
+      },
+      "PublicComplaint": {
+        "type": "object",
+        "description": "Redacted citizen-safe tracking response. Excludes internal adminNotes, rawInput, coordinates, and citizen PII.",
+        "properties": {
+          "_id": { "type": "string" },
+          "trackingId": { "type": "string", "example": "SS-A1B2C3" },
+          "status": { "type": "string", "enum": ["Pending", "In Progress", "Resolved", "Escalated", "Closed"] },
+          "problemType": { "type": "string", "example": "Road" },
+          "department": { "type": "string", "example": "Public Works Department (PWD)" },
+          "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+          "priorityScore": { "type": "integer", "example": 78 },
+          "isMassOutage": { "type": "boolean", "example": false },
+          "location": { "type": "string", "example": "Sector 14, Rewari" },
+          "formalText": { "type": "string" },
+          "formalTextTranslations": { "type": "object", "additionalProperties": { "type": "string" } },
+          "images": { "type": "array", "items": { "type": "string" } },
+          "resolutionProof": { "type": "array", "items": { "type": "string" } },
+          "timeline": { "type": "array", "items": { "$ref": "#/components/schemas/TimelineEvent" } },
+          "feedback": {
+            "type": "object",
+            "properties": {
+              "rating": { "type": "integer", "nullable": true },
+              "comment": { "type": "string" },
+              "timestamp": { "type": "string", "format": "date-time", "nullable": true }
+            }
+          },
+          "slaDeadline": { "type": "string", "format": "date-time" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/auth/login": {
+      "post": {
+        "summary": "Authenticate citizen or staff account",
+        "tags": ["Auth"],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "password"],
+                "properties": {
+                  "email": { "type": "string", "example": "citizen@demo.local" },
+                  "password": { "type": "string", "example": "demo-pass-123" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "JWT token and user summary" },
+          "401": { "description": "Invalid credentials", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
+          "429": { "description": "Auth rate limit exceeded (50 req / 15m)" }
+        }
+      }
+    },
+    "/complaint": {
+      "post": {
+        "summary": "Submit a civic complaint (supports optional Idempotency-Key & multipart images)",
+        "description": "Supports authenticated citizens (Bearer JWT) and guests (`optionalAuth`). When `Idempotency-Key` is provided, authenticated users are scoped by `user:<id>` and guests must also supply `X-Guest-Submission-Context` (never IP). Max 5 images (jpg/png/webp/gif, 5MB each). Rate limit: 50/hour.",
+        "tags": ["Complaints"],
+        "security": [{}, { "BearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": { "type": "string", "maxLength": 255 },
+            "example": "attempt-9f2a4b1c"
+          },
+          {
+            "name": "X-Guest-Submission-Context",
+            "in": "header",
+            "required": false,
+            "description": "Required for guest requests using Idempotency-Key.",
+            "schema": { "type": "string" },
+            "example": "guest-session-uuid-1"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": { "type": "string", "example": "Large pothole on Sector 14 main road near market gate" },
+                  "lat": { "type": "string", "example": "28.1989" },
+                  "lng": { "type": "string", "example": "76.6191" },
+                  "locationText": { "type": "string", "example": "Sector 14, Rewari" },
+                  "images": {
+                    "type": "array",
+                    "maxItems": 5,
+                    "items": { "type": "string", "format": "binary" }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Complaint created (or idempotent replay with X-Idempotent-Replay: true)",
+            "headers": {
+              "X-Idempotent-Replay": { "schema": { "type": "string", "example": "true" } }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ComplaintSubmitResponse" }
+              }
+            }
+          },
+          "400": { "description": "Missing input, invalid image type/count, validation rejection, or missing guest context" },
+          "409": { "description": "Idempotency-Key reused with different payload or concurrent request in progress" },
+          "429": { "description": "Complaint submission rate limit exceeded (50/hour)" },
+          "503": { "description": "External AI/location provider timed out or unavailable" }
+        }
+      }
+    },
+    "/complaint/{trackingId}": {
+      "get": {
+        "summary": "Track complaint by tracking ID",
+        "description": "Unauthenticated callers, citizens, and cross-department staff receive redacted citizen-safe fields (`PublicComplaint`). Authorized same-department staff and super_admin receive full details including `adminNotes`.",
+        "tags": ["Tracking"],
+        "security": [{}, { "BearerAuth": [] }],
+        "parameters": [
+          {
+            "name": "trackingId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" },
+            "example": "SS-A1B2C3"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Complaint details",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/PublicComplaint" }
+              }
+            }
+          },
+          "404": { "description": "Complaint not found" }
+        }
+      }
+    },
+    "/admin/complaints": {
+      "get": {
+        "summary": "List complaints scoped by caller role & department",
+        "description": "Roles: `officer` (assigned or unassigned in own department), `department_head` (all in own department), `super_admin` (all). Supports optional server-side `status`, `priority`, and bounded `page`/`limit` (1..100).",
+        "tags": ["Staff Workflow"],
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["All", "Pending", "In Progress", "Resolved", "Escalated", "Closed"] } },
+          { "name": "priority", "in": "query", "schema": { "type": "string", "enum": ["All", "Low", "Medium", "High", "Critical"] } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } }
+        ],
+        "responses": {
+          "200": { "description": "Array of scoped complaints (with X-Total-Count, X-Page, X-Limit, X-Total-Pages headers when paginated)" },
+          "401": { "description": "Missing or invalid JWT" },
+          "403": { "description": "Citizen role forbidden" }
+        }
+      }
+    },
+    "/admin/complaint/{id}": {
+      "put": {
+        "summary": "Update complaint status with transition & concurrency validation",
+        "description": "Roles: `officer` (must belong to complaint department and not be assigned to another officer), `department_head` (same department), `super_admin`. Rejects reopening `Resolved`/`Closed` complaints and detects concurrent updates via status/__v preconditions.",
+        "tags": ["Staff Workflow"],
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["status"],
+                "properties": {
+                  "status": { "type": "string", "enum": ["Pending", "In Progress", "Resolved", "Escalated", "Closed"], "example": "In Progress" },
+                  "expectedStatus": { "type": "string", "example": "Pending" },
+                  "expectedVersion": { "type": "integer", "example": 0 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Updated complaint; emits Socket.IO status_updated and AuditLog status_changed" },
+          "400": { "description": "Invalid transition or role cannot escalate" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Cross-department or unassigned-to-caller forbidden" },
+          "404": { "description": "Complaint not found" },
+          "409": { "description": "Concurrent update conflict or complaint already Resolved/Closed" }
+        }
+      }
+    },
+    "/admin/complaint/{id}/resolve": {
+      "put": {
+        "summary": "Resolve complaint with multipart proof images",
+        "description": "Roles: `officer` (own/unassigned in own department), `department_head` (own department), `super_admin`. Accepts up to 3 image files under field `proofs`.",
+        "tags": ["Staff Workflow"],
+        "security": [{ "BearerAuth": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "proofs": {
+                    "type": "array",
+                    "maxItems": 3,
+                    "items": { "type": "string", "format": "binary" }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Complaint marked Resolved with resolutionProof URLs and AuditLog complaint_resolved" },
+          "401": { "description": "Unauthorized" },
+          "403": { "description": "Cross-department or other-officer complaint forbidden" },
+          "404": { "description": "Complaint not found" },
+          "409": { "description": "Already Resolved/Closed or concurrent update conflict" }
+        }
+      }
+    },
+    "/complaint/{trackingId}/feedback": {
+      "put": {
+        "summary": "Submit citizen feedback on a resolved complaint",
+        "tags": ["Feedback"],
+        "parameters": [
+          { "name": "trackingId", "in": "path", "required": true, "schema": { "type": "string" }, "example": "SS-A1B2C3" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["rating"],
+                "properties": {
+                  "rating": { "type": "integer", "minimum": 1, "maximum": 5, "example": 5 },
+                  "comment": { "type": "string", "example": "Pothole repaired cleanly" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Feedback saved and AuditLog feedback_submitted created" },
+          "400": { "description": "Invalid rating or complaint is not Resolved" },
+          "404": { "description": "Complaint not found" }
+        }
+      }
+    }
+  }
+}

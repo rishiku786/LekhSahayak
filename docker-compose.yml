@@ -1,0 +1,48 @@
+services:
+  mongo:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    image: node:24-alpine
+    working_dir: /app
+    volumes:
+      - ./backend:/app
+    command: ["node", "server.js"]
+    ports:
+      - "5000:5000"
+    environment:
+      PORT: "5000"
+      MONGODB_URI: "mongodb://mongo:27017/lekhsahayak"
+      JWT_SECRET: "local-docker-demo-jwt-secret"
+      JWT_EXPIRE: "7d"
+      FRONTEND_URL: "http://localhost:5173"
+      MOCK_AI_PROVIDERS: "true"
+    depends_on:
+      mongo:
+        condition: service_healthy
+
+  frontend:
+    image: node:24-alpine
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_URL: "http://localhost:5000/api"
+      VITE_SOCKET_URL: "http://localhost:5000"
+    depends_on:
+      - backend
+
+volumes:
+  mongo_data:
