@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, Link } from 'react-router-dom';
+import { io } from 'socket.io-client';
 import api from '../utils/api';
 import { useAuth } from '../context/AuthContext';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +9,8 @@ import ChatWidget from '../components/ChatWidget';
 import FeedbackForm from '../components/FeedbackForm';
 import toast from 'react-hot-toast';
 import { MapPin, Building2, Clock, AlertTriangle, FileText, Download, CheckCircle2 } from 'lucide-react';
+
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:5000';
 
 const ComplaintDetail = () => {
   const { trackingId } = useParams();
@@ -22,11 +25,7 @@ const ComplaintDetail = () => {
   const [statusUpdating, setStatusUpdating] = useState(false);
   const [showMasterCopy, setShowMasterCopy] = useState(false);
 
-  useEffect(() => {
-    fetchData();
-  }, [trackingId]);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     try {
       const res = await api.get(`/complaint/${trackingId}`);
       setComplaint(res.data);
@@ -35,7 +34,25 @@ const ComplaintDetail = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [trackingId, t]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  useEffect(() => {
+    if (!trackingId) return undefined;
+    const socket = io(SOCKET_URL);
+    socket.emit('join_tracking_room', trackingId);
+    socket.on('status_updated', (payload) => {
+      if (!payload || payload.trackingId === trackingId.toUpperCase()) {
+        fetchData();
+      }
+    });
+    return () => {
+      socket.disconnect();
+    };
+  }, [trackingId, fetchData]);
 
   const handleStatusChange = async (newStatus) => {
     setStatusUpdating(true);

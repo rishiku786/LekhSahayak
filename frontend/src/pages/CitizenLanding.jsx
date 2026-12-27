@@ -6,6 +6,7 @@ import VoiceRecorder from '../components/VoiceRecorder';
 import ImageUploader from '../components/ImageUploader';
 import { AlertTriangle, MapPin, Navigation, ArrowRight, Mic, Pen, Camera, X, ArrowLeft, ChevronDown } from 'lucide-react';
 import api from '../utils/api';
+import { createIdempotencyTracker, getGuestSubmissionContext } from '../utils/idempotency';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { motion } from 'framer-motion';
@@ -121,6 +122,11 @@ const CitizenLanding = () => {
   };
 
   const lastDetectedFileRef = useRef(null);
+  const idempotencyTrackerRef = useRef(null);
+  if (!idempotencyTrackerRef.current) {
+    idempotencyTrackerRef.current = createIdempotencyTracker();
+  }
+  const submissionInFlightRef = useRef(false);
 
   const handlePhotoUpload = useCallback(async (newImages) => {
     setImages(newImages);
@@ -176,6 +182,10 @@ const CitizenLanding = () => {
   }, []);
 
   const submitComplaint = async (text) => {
+    if (submissionInFlightRef.current) {
+      return;
+    }
+
     const hasText = text && text.trim().length > 0;
     const hasLocation = location || (photoLocationResult && photoLocationResult.address) || hasText;
     
@@ -189,31 +199,57 @@ const CitizenLanding = () => {
       return;
     }
 
+    submissionInFlightRef.current = true;
     setIsProcessing(true);
     setError('');
     try {
       const formData = new FormData();
-      if (text && text.trim()) formData.append('message', text.trim());
-      else formData.append('message', '');
+      const normalizedMessage = text && text.trim() ? text.trim() : '';
+      formData.append('message', normalizedMessage);
+
+      let latValue = null;
+      let lngValue = null;
+      let locationTextValue = '';
 
       if (location && location.lat !== 0 && location.lng !== 0) {
-        formData.append('lat', location.lat);
-        formData.append('lng', location.lng);
+        latValue = location.lat;
+        lngValue = location.lng;
+        formData.append('lat', latValue);
+        formData.append('lng', lngValue);
       } else if (location && location.aiText) {
-        formData.append('locationText', location.aiText);
+        locationTextValue = location.aiText;
+        formData.append('locationText', locationTextValue);
       } else if (photoLocationResult && photoLocationResult.lat) {
-        formData.append('lat', photoLocationResult.lat);
-        formData.append('lng', photoLocationResult.lng);
+        latValue = photoLocationResult.lat;
+        lngValue = photoLocationResult.lng;
+        formData.append('lat', latValue);
+        formData.append('lng', lngValue);
       } else if (photoLocationResult && photoLocationResult.address) {
-        formData.append('locationText', photoLocationResult.address);
+        locationTextValue = photoLocationResult.address;
+        formData.append('locationText', locationTextValue);
       }
 
       images.forEach(img => formData.append('images', img));
 
-      const response = await api.post('/complaint', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
+      const idempotencyKey = idempotencyTrackerRef.current.getKeyForPayload({
+        message: normalizedMessage,
+        lat: latValue,
+        lng: lngValue,
+        locationText: locationTextValue,
+        images,
       });
 
+      const headers = {
+        'Content-Type': 'multipart/form-data',
+        'Idempotency-Key': idempotencyKey,
+      };
+      if (!user) {
+        headers['X-Guest-Submission-Context'] = getGuestSubmissionContext();
+      }
+
+      const response = await api.post('/complaint', formData, { headers });
+
+      idempotencyTrackerRef.current.reset();
       const result = response.data;
       if (result.isDuplicate) {
         toast.error(t('toast.duplicate_issue'), { duration: 5000 });
@@ -222,8 +258,14 @@ const CitizenLanding = () => {
       }
       navigate(`/complaint/${result.trackingId}`);
     } catch (err) {
+      const status = err.response?.status;
+      // Preserve key on network/5xx/503 retries; reset on terminal 400 validation or 409 payload mismatch
+      if (status === 400 || (status === 409 && !err.response?.headers?.['retry-after'])) {
+        idempotencyTrackerRef.current.reset();
+      }
       setError(err.response?.data?.error || err.message || t('toast.submit_fail'));
     } finally {
+      submissionInFlightRef.current = false;
       setIsProcessing(false);
     }
   };

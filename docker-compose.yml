@@ -1,48 +1,67 @@
 services:
   mongo:
     image: mongo:7
+    restart: unless-stopped
     ports:
       - "27017:27017"
     volumes:
       - mongo_data:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 10s
 
   backend:
-    image: node:24-alpine
-    working_dir: /app
-    volumes:
-      - ./backend:/app
-    command: ["node", "server.js"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
     ports:
       - "5000:5000"
+    volumes:
+      - backend_uploads:/app/uploads
     environment:
+      NODE_ENV: "production"
       PORT: "5000"
       MONGODB_URI: "mongodb://mongo:27017/lekhsahayak"
-      JWT_SECRET: "local-docker-demo-jwt-secret"
+      JWT_SECRET: "${JWT_SECRET:-local-docker-demo-jwt-secret}"
       JWT_EXPIRE: "7d"
       FRONTEND_URL: "http://localhost:5173"
-      MOCK_AI_PROVIDERS: "true"
+      LOG_LEVEL: "info"
+      MOCK_AI_PROVIDERS: "${MOCK_AI_PROVIDERS:-true}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
     depends_on:
       mongo:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
   frontend:
-    image: node:24-alpine
-    working_dir: /app
-    volumes:
-      - ./frontend:/app
-    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: "http://localhost:5000/api"
+        VITE_SOCKET_URL: "http://localhost:5000"
+    restart: unless-stopped
     ports:
-      - "5173:5173"
-    environment:
-      VITE_API_URL: "http://localhost:5000/api"
-      VITE_SOCKET_URL: "http://localhost:5000"
+      - "5173:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
 volumes:
   mongo_data:
+  backend_uploads:

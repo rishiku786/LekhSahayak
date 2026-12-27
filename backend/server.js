@@ -1,25 +1,60 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
 
-// Import Scheduler
+const { validateEnv } = require('./config/env');
+const { logger } = require('./utils/logger');
 const { setupScheduler } = require('./agents/scheduler');
 const { createApp } = require('./app');
 
+const config = validateEnv();
 const { app, server, io } = createApp();
 
+let schedulerTask = null;
+let isShuttingDown = false;
+
 // Database Connection
-mongoose.connect(process.env.MONGODB_URI || 'mongodb://localhost:27017/lekhsahayak')
-.then(() => {
-  console.log('Connected to MongoDB');
+mongoose.connect(config.mongoUri)
+  .then(() => {
+    logger.info({ mockAiProviders: config.mockAiProviders }, 'Connected to MongoDB');
+    schedulerTask = setupScheduler();
+  })
+  .catch((err) => {
+    logger.error({ errMessage: err.message }, 'MongoDB connection error');
+  });
 
-  // Initialize scheduler after DB connection
-  setupScheduler();
-})
-.catch((err) => console.error('MongoDB connection error:', err));
-
-const PORT = process.env.PORT || 5000;
-server.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+server.listen(config.port, () => {
+  logger.info({ port: config.port }, 'Server running');
 });
 
-module.exports = { app, server, io };
+const shutdown = async (signal) => {
+  if (isShuttingDown) return;
+  isShuttingDown = true;
+  logger.info({ signal }, 'Graceful shutdown initiated');
+
+  const forceTimer = setTimeout(() => {
+    logger.error('Forced exit after shutdown timeout');
+    process.exit(1);
+  }, 10000);
+  forceTimer.unref();
+
+  try {
+    if (schedulerTask && typeof schedulerTask.stop === 'function') {
+      schedulerTask.stop();
+    }
+    await new Promise((resolve) => io.close(() => resolve()));
+    await new Promise((resolve) => server.close(() => resolve()));
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.connection.close(false);
+    }
+    logger.info('Graceful shutdown complete');
+    process.exit(0);
+  } catch (err) {
+    logger.error({ errMessage: err.message }, 'Error during shutdown');
+    process.exit(1);
+  }
+};
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+module.exports = { app, server, io, shutdown };

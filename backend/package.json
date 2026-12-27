@@ -5,7 +5,30 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "jest --runInBand --testTimeout=60000 --setupFiles ./tests/setup.js"
+    "test": "jest --runInBand --testTimeout=60000 --setupFiles ./tests/setup.js",
+    "test:coverage": "jest --coverage --runInBand --testTimeout=60000 --setupFiles ./tests/setup.js"
+  },
+  "jest": {
+    "testEnvironment": "node",
+    "watchman": false,
+    "haste": {
+      "enableSymlinks": true
+    },
+    "collectCoverageFrom": [
+      "app.js",
+      "config/**/*.js",
+      "middleware/**/*.js",
+      "models/**/*.js",
+      "policy/**/*.js",
+      "routes/**/*.js",
+      "agents/**/*.js",
+      "services/**/*.js",
+      "utils/**/*.js",
+      "!tests/**",
+      "!node_modules/**"
+    ],
+    "coverageDirectory": "coverage",
+    "coverageReporters": ["text", "text-summary", "lcov", "json-summary"]
   },
   "keywords": [],
   "author": "",
@@ -30,6 +53,7 @@
     "node-cron": "^4.2.1",
     "openai": "^6.33.0",
     "pdfkit": "^0.18.0",
+    "pino": "^10.4.0",
     "socket.io": "^4.8.3"
   },
   "devDependencies": {

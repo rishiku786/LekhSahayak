@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const helmet = require('helmet');
 const multer = require('multer');
+const mongoose = require('mongoose');
 
 // Import Routes
 const authRoutes = require('./routes/auth');
@@ -15,8 +16,10 @@ const analyticsRoutes = require('./routes/analytics');
 const reportRoutes = require('./routes/reports');
 const chatRoutes = require('./routes/chat');
 
-// Import Middleware
+// Import Middleware & Logging
 const { generalLimiter } = require('./middleware/rateLimiter');
+const { requestLogger } = require('./middleware/requestLogger');
+const { logger } = require('./utils/logger');
 
 const createApp = () => {
   const app = express();
@@ -50,6 +53,7 @@ const createApp = () => {
   });
 
   // Middleware
+  app.use(requestLogger);
   app.use(helmet({ crossOriginResourcePolicy: false }));
   app.use(cors({
     origin: (origin, callback) => {
@@ -64,7 +68,27 @@ const createApp = () => {
     credentials: true,
   }));
   app.use(express.json());
-  app.use(generalLimiter); // Apply rate limiter to all routes
+
+  // Operational Health & Readiness Probes (before rate limiter so probes never throttle)
+  app.get('/health', (req, res) => {
+    res.status(200).json({
+      status: 'ok',
+      uptimeSeconds: Math.round(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.get('/ready', (req, res) => {
+    const dbReady = mongoose.connection.readyState === 1;
+    res.status(dbReady ? 200 : 503).json({
+      status: dbReady ? 'ready' : 'not_ready',
+      db: dbReady ? 'connected' : 'disconnected',
+      uptimeSeconds: Math.round(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.use(generalLimiter); // Apply rate limiter to API routes
 
   // Static folder for file uploads (disallow dotfiles and directory listings)
   app.use('/uploads', express.static(path.join(__dirname, 'uploads'), { dotfiles: 'deny', index: false }));
@@ -112,21 +136,47 @@ th{background:#1e293b}code{background:#1e293b;padding:0.15rem 0.35rem;border-rad
   // General API Routes (includes complaint submission, feedback, resolution)
   app.use('/api', apiRoutes);
 
-  // Global error handler for Multer and other middleware errors
+  // Unknown API routes
+  app.use('/api', (req, res) => {
+    res.status(404).json({ error: 'API endpoint not found', requestId: req.id });
+  });
+
+  // Centralized error handler for Multer, validation, JSON parse, CORS, and unexpected errors
   app.use((err, req, res, next) => {
+    if (res.headersSent) {
+      return next(err);
+    }
     if (err instanceof multer.MulterError) {
       if (err.code === 'LIMIT_FILE_SIZE') {
-        return res.status(400).json({ error: 'File too large. Maximum size is 5MB.' });
+        return res.status(400).json({ error: 'File too large. Maximum size is 5MB.', requestId: req.id });
       }
       if (err.code === 'LIMIT_FILE_COUNT') {
-        return res.status(400).json({ error: 'Too many files. Maximum 5 files allowed.' });
+        return res.status(400).json({ error: 'Too many files. Maximum 5 files allowed.', requestId: req.id });
       }
-      return res.status(400).json({ error: `Upload error: ${err.message}` });
+      return res.status(400).json({ error: `Upload error: ${err.message}`, requestId: req.id });
     }
     if (err && err.message && err.message.includes('Only image files')) {
-      return res.status(400).json({ error: err.message });
+      return res.status(400).json({ error: err.message, requestId: req.id });
     }
-    next(err);
+    if (err && err.type === 'entity.parse.failed') {
+      return res.status(400).json({ error: 'Invalid JSON request body.', requestId: req.id });
+    }
+    if (err && err.message === 'Not allowed by CORS') {
+      return res.status(403).json({ error: 'Origin not allowed by CORS.', requestId: req.id });
+    }
+    if (err && (err.name === 'ValidationError' || err.name === 'CastError')) {
+      return res.status(400).json({ error: err.name === 'CastError' ? 'Invalid identifier format.' : err.message, requestId: req.id });
+    }
+    if (err && err.isProviderError) {
+      return res.status(503).json({ error: 'External service temporarily unavailable.', requestId: req.id });
+    }
+
+    const status = Number.isInteger(err?.statusCode) ? err.statusCode : Number.isInteger(err?.status) ? err.status : 500;
+    if (status >= 500) {
+      logger.error({ requestId: req.id, errName: err?.name, errMessage: err?.message }, 'Unhandled server error');
+      return res.status(500).json({ error: 'Internal server error', requestId: req.id });
+    }
+    return res.status(status).json({ error: err?.message || 'Request failed', requestId: req.id });
   });
 
   // Socket.io Real-time connection
